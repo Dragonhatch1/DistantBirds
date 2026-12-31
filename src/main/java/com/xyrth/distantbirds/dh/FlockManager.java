@@ -387,8 +387,9 @@ public class FlockManager implements BirdLayer.Drawer {
             detachAll();
             register = current;
         }
+        double light = ShaderLight.current(Minecraft.getMinecraft().theWorld, param.partialTicks);
         for (Flock flock : flocks) {
-            flock.updateBoxes(register);
+            flock.updateBoxes(register, light);
         }
     }
 

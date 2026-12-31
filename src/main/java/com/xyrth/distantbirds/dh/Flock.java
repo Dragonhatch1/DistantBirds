@@ -69,10 +69,15 @@ class Flock {
         }
     }
 
-    /** Shows the distant versions. The register may be null if the level isn't ready. */
-    void updateBoxes(IDhApiCustomRenderRegister register) {
+    /**
+     * Shows the distant versions.
+     *
+     * @param register may be null if the level isn't ready
+     * @param light    from {@link ShaderLight#current}
+     */
+    void updateBoxes(IDhApiCustomRenderRegister register, double light) {
         for (Bird bird : birds) {
-            bird.updateBoxes(register, boxes);
+            bird.updateBoxes(register, boxes, light);
         }
     }
 

@@ -4,13 +4,15 @@ For a fresh Claude Code session in the new mod folder. Follow the `CLAUDE.md` in
 
 ## Where we left off (2026-12-31)
 
-**Done, and confirmed in game by the user:** Milestones 1 and 2, the close-up textured goose, life-sized birds, the V formation, terrain routes, and new flocks turning up as you travel.
+**Done, and confirmed in game by the user:** Milestones 1 and 2, the close-up textured goose, life-sized birds, the V formation, terrain routes, new flocks turning up as you travel, and distant birds staying visible in front of DH terrain with shaders on (trap 9, `ShaderDepth`).
 
 **Built, but not yet tested in game.** Start here:
 1. *Birds vanishing near the edge of the render distance.* The swap between the two versions moved from inside the edge to 24-32 blocks past it, with both versions drawn near the edge.
 2. *Birds vanishing when the player flies up, and coming back on the way down.* The shader pack and DH fade everything vanilla by full 3D distance, so the fade is a sphere around the player. The swap ignored height. It now counts it.
 
-To test both: run `/distantbirds swap`, watch the flock from the ground, then fly 200 blocks or more above it and come back down. Try it with shaders on and off. Birds should never blink out. Close to the edge a bird may look slightly thicker, because both versions are drawn.
+3. *Distant birds too bright with shaders on.* They are now darkened to fit the pack (trap 10). Compare a flock with the terrain at noon, dusk and night, and in rain. `/distantbirds` rereads the brightness from the config file.
+
+To test the first two: run `/distantbirds swap`, watch the flock from the ground, then fly 200 blocks or more above it and come back down. Try it with shaders on and off. Birds should never blink out. Close to the edge a bird may look slightly thicker, because both versions are drawn.
 
 **Next, in this order:**
 1. Speed up the terrain searches. The log shows 5-25 s for most and 59 s for the worst, so new flocks turn up late when flying fast. `RouteFinder` logs the time of each search. The cause hasn't been looked into yet.
@@ -121,6 +123,9 @@ Good examples to copy from:
 6. **Box updates can be dropped.** DH clears its "changed" flag after an asynchronous rebuild, so a change made during one can be lost. For flapping, the next pose corrects it. Don't rely on a single update arriving.
 7. **New groups appear a few frames late**, because an inactive group doesn't upload its boxes.
 8. **Players can turn this off.** DH's `enableGenericRendering` setting disables all custom objects. If birds don't appear, check it first.
+9. **With shaders on, custom objects get the wrong depth.** DH limits the near clip plane to 7.5 blocks in `dhProjectionMatrix`, which custom objects use. Angelica draws the terrain with `nearClipPlane`, which has no limit. Terrain up to several times farther away than a bird then hides it. `ShaderDepth` corrects the projection from `setPreRenderFunc`, which gets DH's real parameters (events only get a copy). DH never calls the function from `setPostRenderFunc`, so don't rely on it.
+
+10. **With shaders on, custom objects may get no light.** Angelica passes on their sky light but not their shading, and a pack may ignore both. Eclipse draws them as glowing (`DH_generic.fsh`): color x `Emissive_Brightness`, day and night, where sunlit terrain gets about 1.3-2 and shaded terrain 0.2-0.4. `ShaderLight` darkens the box colors instead, by time of day, rain, and whether the bird is seen from above or below. The config value `distantBirdBrightness` (default 0.6) was calculated for Eclipse with `Emissive_Brightness=4`. Other packs may need another value, or 0 to turn this off. Terrain shadows don't fall on distant birds.
 
 ### Suggested drawing approach
 Start with **one group per bird**. Move the origin every frame, and replace the boxes only when the wing pose or heading changes. DH keeps showing the old boxes until the new ones are ready, so this shouldn't flicker.

@@ -46,7 +46,11 @@ class Bird {
     boolean distant;
 
     private IDhApiRenderableBoxGroup group;
-    private List<DhApiRenderableBox> shownBoxes;
+    /** Wing pose and heading of the boxes being shown. */
+    private int shownPose;
+    private int shownHeading;
+    /** How far above the bird the viewer is: 1 is straight above, 0 is level, and -1 is straight below. */
+    private double viewedFrom;
 
     /** Decides which versions to show from here. */
     void chooseVersions(double viewerX, double viewerY, double viewerZ, double renderDistance, ChunkCheck chunks) {
@@ -58,11 +62,18 @@ class Bird {
         // Servers may send fewer chunks than we asked for, so also check for one just in front of the bird.
         double part = Math.max(1 - margin / Math.max(distance, 1), 0);
         close = distance < renderDistance + margin && chunks.isLoaded(viewerX + dx * part, viewerZ + dz * part);
-        distant = !close || Math.sqrt(distance * distance + dy * dy) > renderDistance * FADE_START;
+        double distance3d = Math.sqrt(distance * distance + dy * dy);
+        distant = !close || distance3d > renderDistance * FADE_START;
+        viewedFrom = -dy / Math.max(distance3d, 1);
     }
 
-    /** Shows, moves or hides the distant version. The register may be null if the level isn't ready. */
-    void updateBoxes(IDhApiCustomRenderRegister register, BirdBoxes boxes) {
+    /**
+     * Shows, moves or hides the distant version.
+     *
+     * @param register may be null if the level isn't ready
+     * @param light    from {@link ShaderLight#current}
+     */
+    void updateBoxes(IDhApiCustomRenderRegister register, BirdBoxes boxes, double light) {
         if (!distant) {
             if (group != null) {
                 group.setActive(false);
@@ -75,25 +86,32 @@ class Bird {
 
         int pose = (int) (beat * BirdBoxes.POSES);
         int heading = Math.floorMod((int) Math.round(yaw / (Math.PI * 2) * BirdBoxes.HEADINGS), BirdBoxes.HEADINGS);
-        List<DhApiRenderableBox> wanted = boxes.get(pose, heading);
 
         if (group == null) {
+            List<DhApiRenderableBox> wanted = shadedBoxes(boxes, pose, heading, light);
             group = DhApi.Delayed.customRenderObjectFactory
                 .createRelativePositionedGroup(GROUP_NAME, new DhApiVec3d(position.x, position.y, position.z), wanted);
             // Ambient occlusion would add a dark smudge around something this small.
             group.setSsaoEnabled(false);
+            group.setPreRenderFunc(ShaderDepth::matchTerrain);
             register.add(group);
         } else {
             group.setOriginBlockPos(position);
             group.setActive(true);
-            if (wanted != shownBoxes) {
+            // The light changes slowly, so it can wait for the next pose. That way it never causes extra rebuilds.
+            if (pose != shownPose || heading != shownHeading) {
                 group.clear();
-                group.addAll(wanted);
+                group.addAll(shadedBoxes(boxes, pose, heading, light));
                 // Distant Horizons can lose this if it's still building the last pose. The next pose corrects that.
                 group.triggerBoxChange();
             }
         }
-        shownBoxes = wanted;
+        shownPose = pose;
+        shownHeading = heading;
+    }
+
+    private List<DhApiRenderableBox> shadedBoxes(BirdBoxes boxes, int pose, int heading, double light) {
+        return boxes.get(pose, heading, light > 0 ? ShaderLight.shade(light, viewedFrom) : 1);
     }
 
     /** Removes the distant version. Distant Horizons frees its buffers once nothing refers to it. */
@@ -102,6 +120,5 @@ class Bird {
             register.remove(group.getId());
         }
         group = null;
-        shownBoxes = null;
     }
 }
