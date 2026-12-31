@@ -2,7 +2,30 @@
 
 For a fresh Claude Code session in the new mod folder. Follow the `CLAUDE.md` in that folder; this file adds the design, the decisions already made, and what was found in the Distant Horizons (DH) source.
 
-**Your first job is Milestones 1 and 2 only. Then stop so the user can test in game.**
+## Where we left off (2026-12-31)
+
+**Done, and confirmed in game by the user:** Milestones 1 and 2, the close-up textured goose, life-sized birds, the V formation, terrain routes, and new flocks turning up as you travel.
+
+**Built, but not yet tested in game.** Start here:
+1. *Birds vanishing near the edge of the render distance.* The swap between the two versions moved from inside the edge to 24-32 blocks past it, with both versions drawn near the edge.
+2. *Birds vanishing when the player flies up, and coming back on the way down.* The shader pack and DH fade everything vanilla by full 3D distance, so the fade is a sphere around the player. The swap ignored height. It now counts it.
+
+To test both: run `/distantbirds swap`, watch the flock from the ground, then fly 200 blocks or more above it and come back down. Try it with shaders on and off. Birds should never blink out. Close to the edge a bird may look slightly thicker, because both versions are drawn.
+
+**Next, in this order:**
+1. Speed up the terrain searches. The log shows 5-25 s for most and 59 s for the worst, so new flocks turn up late when flying fast. `RouteFinder` logs the time of each search. The cause hasn't been looked into yet.
+2. Take a Spark profile. Performance hasn't been measured.
+3. Raptors, to finish Milestone 3. Make a mockup in the ClaudeReferences folder and get it approved first.
+4. Milestone 4.
+
+**Known problems**
+- With the shader pack already on, joining a world can crash inside NVIDIA's driver (`nvoglv64.dll`). The cause is unknown. Workaround: join with shaders off, then turn them on.
+- A bird just past the edge can briefly show through a DH hill in front of it.
+- Leaving a world can log a harmless DH error, "getTerrainDataColumnArray operation canceled".
+
+**Never tested:** multiplayer, a dedicated server, and DH versions other than 3.4.1.1.
+
+**On another computer:** the DH dev jar isn't in git. Put it in `libs/` before building (section 5).
 
 ## 1. What we're building
 
@@ -15,9 +38,9 @@ The birds are scenery, not entities. They have no server side, packets, save dat
 - The "DH boxes" style: blocky birds drawn through DH's own API, not a custom renderer.
 - Mockup before code. That is done.
 
-### Proposed, not yet confirmed
-- Name `Distant Birds`, mod ID `distantbirds`, package `com.dragonhatch.distantbirds`. Confirm before creating files, because the ID and package are awkward to change later.
-- The numbers in section 3. They are the mockup's defaults, and the user hasn't given final values. Make them all configurable.
+### Settled since
+- Name `Distant Birds`, mod ID `distantbirds`, package `com.xyrth.distantbirds`, author Xyrth.
+- The numbers in section 3 started as the mockup's defaults. The configurable ones come with Milestone 4.
 
 ## 2. References (Main PC paths)
 
@@ -29,7 +52,7 @@ The birds are scenery, not entities. They have no server side, packets, save dat
 | Project template | `C:\Users\drago\Desktop\ClaudeReferences\ExampleMod1.7.10-master` |
 | Vanilla source | `C:\Users\drago\Desktop\ClaudeReferences\minecraft-src` |
 
-On the laptop, replace `C:\Users\drago` with `C:\Users\User`. The mockup and this handout are uncommitted, so they may not be there.
+On the laptop, replace `C:\Users\drago` with `C:\Users\User`. The mockup is outside this repository, so it may not be there.
 
 The mockup is the visual reference. Its script holds the bird shapes and colors (`model(...)`), wing motion (`wingY`), box posing (`boxPose`), and flock motion (`flocks`, `loopAt`). Port the ideas, not the code. Its terrain and fog are stand-ins and prove nothing about in-game rendering.
 
@@ -39,23 +62,16 @@ The mockup is the visual reference. Its script holds the bird shapes and colors 
 
 | Setting | Default |
 |---|---|
-| Minimum wingspan on screen | 12 px, measured at 1080p and 70 FOV |
-| Largest wingspan | 16 blocks |
+| Bird size | Real wingspan at every distance |
 | Groups in the sky | 6 |
 | Wingbeats per second | 1.5 |
 | Wing poses per beat | 6 |
 | Headings | 16 (every 22.5 degrees) |
-| Nearest bird | just beyond the vanilla render distance |
 
-### Size scaling
-A realistic bird is under 2 px wide at 800 blocks, so birds grow with distance:
+### Size
+Birds keep one fixed size at every distance, so they shrink and grow naturally as the player moves. An earlier version enlarged distant birds to stay 12 px wide. The user dropped it because a bird that stays the same size as you approach ruins the sense of distance.
 
-```
-pixelsPerBlock = 771 / distance          (1080p, 70 FOV)
-wingspan = clamp(targetPx * distance / 771, realWingspan, maxWingspan)
-```
-
-Use the fixed 771 rather than the live FOV, so birds don't change size when the player zooms or sprints. Formation spacing scales with wingspan. Calculate one size per flock.
+Life-sized birds are therefore small far away: a goose is about 7 px wide at 176 blocks, 3 px at 400 and under 2 px at 800 (1080p, 70 FOV). Place birds near enough to be seen.
 
 ### Birds
 
@@ -74,7 +90,7 @@ Fewer birds in rain, none at night, and the murmuration only around sunset. Over
 
 ## 4. How DH rendering works
 
-Read from the local DH source, which is mod version 3.4.2-dev, API 7.4.0. The published 3.4.1.1-GTNH release reports those same two versions. Nothing here has been run in game.
+Read from the local DH source, which is mod version 3.4.2-dev, API 7.4.0. The published 3.4.1.1-GTNH release reports those same two versions.
 
 ### Why we use DH's API
 - Vanilla's far plane is twice the render distance, so normally drawn birds get clipped.
@@ -98,7 +114,7 @@ Good examples to copy from:
 
 ### Traps
 1. **Boxes can't rotate.** Each heading and wing pose needs its own set of axis-aligned boxes. `boxPose` in the mockup does this without leaving holes in the flat shape.
-2. **Vanilla terrain draws over this layer.** A bird inside the vanilla render distance disappears wherever loaded terrain is behind it. Keep birds beyond it.
+2. **Vanilla terrain draws over this layer.** A bird inside the vanilla render distance disappears wherever loaded terrain is behind it. That is why close birds are drawn by us (see "Close-up birds").
 3. **Don't rely on `DhApiLevelLoadEvent` to find the level.** In singleplayer it fires with the server-side wrapper. Safer: in `DhApiBeforeRenderEvent`, read `clientLevelWrapper`, get its register, and set up again when the register changes. Never cancel that event, because that stops DH rendering.
 4. **Clear references on level unload.** Drop groups, wrappers and registers on world unload, dimension change and disconnect.
 5. **Terrain lookups block.** `DhApi.Delayed.terrainRepo` waits on DH's data loading. Only call it from our own background thread, with a cache from `createSoftCache()`. Handle failed results, since ungenerated areas have no data. Never call it from the render thread.
@@ -107,7 +123,7 @@ Good examples to copy from:
 8. **Players can turn this off.** DH's `enableGenericRendering` setting disables all custom objects. If birds don't appear, check it first.
 
 ### Suggested drawing approach
-Start with **one group per bird**. Move the origin every frame, and replace the boxes only when the wing pose, heading or size step changes. DH keeps showing the old boxes until the new ones are ready, so this shouldn't flicker.
+Start with **one group per bird**. Move the origin every frame, and replace the boxes only when the wing pose or heading changes. DH keeps showing the old boxes until the new ones are ready, so this shouldn't flicker.
 
 Cost to watch: 60 birds at 1.5 beats and 6 poses is about 540 small rebuilds per second. If Spark shows that's too much, try pre-built groups for each pose and switch between them. They need warming up first because of trap 7.
 
@@ -119,7 +135,10 @@ Inside the vanilla terrain, birds switch from DH boxes to a smooth textured mode
 
 - `BirdLayer` is a client-only object in the world's weather effects, like lightning, so it draws with the entities. Don't use `RenderWorldLastEvent`: Angelica has already applied the shader pack by then.
 - Angelica's own `WorldDrawStage` API would also work, but 2.2.54 and older don't have it.
-- The switch happens at the edge of the vanilla chunks. Beyond that, our own model would show through DH mountains.
+- The switch happens 24-32 blocks *past* the render distance (`Bird.chooseVersions`). Vanilla terrain covers a DH bird even when the terrain is behind it, and reaches up to 23 blocks past the render distance. Much farther out, our own model would show through DH mountains.
+- Beyond half the render distance both versions are on, because our model may be faded out there along with everything vanilla. Without shaders DH does that, starting nearer when the player moves fast. With shaders the pack may do it at the render distance (Eclipse does, in `all_solid.fsh`).
+- Those fades use full 3D distance, so they form a **sphere**, while chunks are loaded by horizontal distance. So `close` is decided by horizontal distance, and `distant` by 3D distance.
+- Eclipse also hides DH objects nearer than 128 blocks, or wherever vanilla terrain was drawn (`DH_generic.fsh`).
 - `BirdMesh` and `BirdModel` share their proportions and wingbeat. Textures come from `make_textures.py` in the mockups folder.
 
 ## 5. Project setup
@@ -150,9 +169,9 @@ Add the DH jar to `.gitignore`. It's about 48 MB and isn't ours to redistribute.
 
 ## 6. Milestones
 
-**1. Project skeleton.** Builds, with an optional DH hook that logs when DH is ready.
+**1. Project skeleton. Done.** Builds, with an optional DH hook that logs when DH is ready.
 
-**2. One test bird. Stop here.** One goose flaps while slowly circling a point beyond the vanilla render distance. Add temporary config values for distance, height and size. The user checks:
+**2. One test bird. Done.** One goose flaps while slowly circling a point beyond the vanilla render distance. Add temporary config values for distance, height and size. The user checks:
 - Does it appear, and do DH mountains hide it?
 - Does it flap without flickering or vanishing?
 - Does DH fog affect it?
@@ -161,7 +180,13 @@ Add the DH jar to `.gitignore`. It's about 48 MB and isn't ours to redistribute.
 
 If shaders or hiding fail here, rethink the approach before building more.
 
-**3. Flocks.** Snow geese in valleys, geese along the skyline, and circling raptors, with routes from DH terrain read on a background thread. Add size scaling.
+**3. Flocks. In progress.** Snow geese in valleys, geese along the skyline, and circling raptors, with routes from DH terrain read on a background thread.
+
+Progress: three snow goose and three brown goose flocks of 7-13 birds fly around the player. Raptors are still to do.
+- `flight` package, no Minecraft or DH: `RoutePlanner` walks along valleys or ridges in a `HeightMap` and builds a closed `Route` with safe heights.
+- `TerrainScanner` reads DH's saved heights every 8 blocks into chunk-sized cells, on `RouteFinder`'s thread. It remembers them, and never triggers generation.
+- `FlockManager` starts and retires flocks out of sight (`Sightline`: hidden by terrain, behind the camera, or over 400 blocks away). It plans around the point the player is heading for, because around the player themselves new flocks almost only started behind them. Only the first flocks in a world may start in view.
+- `/distantbirds` finds new routes and lists them in chat. `/distantbirds <blocks>` and `/distantbirds swap` fly one test loop.
 
 **4. Conditions and config.** Time of day, rain, biomes, density, size and a switch per species.
 

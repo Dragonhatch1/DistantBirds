@@ -1,0 +1,114 @@
+package com.xyrth.distantbirds.dh;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+
+import com.seibel.distanthorizons.api.interfaces.world.IDhApiLevelWrapper;
+import com.xyrth.distantbirds.DistantBirds;
+import com.xyrth.distantbirds.flight.Habitat;
+import com.xyrth.distantbirds.flight.HeightMap;
+import com.xyrth.distantbirds.flight.Route;
+import com.xyrth.distantbirds.flight.RoutePlanner;
+
+/** Plans routes on its own thread. Use one per world, from the client thread, and close it when the world unloads. */
+class RouteFinder {
+
+    /** A route that no flock is using yet. */
+    static class Plan {
+
+        final Habitat habitat;
+        final Route route;
+
+        Plan(Habitat habitat, Route route) {
+            this.habitat = habitat;
+            this.route = route;
+        }
+    }
+
+    static class Result {
+
+        final HeightMap map;
+        final List<Plan> plans;
+
+        Result(HeightMap map, List<Plan> plans) {
+            this.map = map;
+            this.plans = plans;
+        }
+    }
+
+    private final ExecutorService executor = Executors.newSingleThreadExecutor(task -> {
+        Thread thread = new Thread(task, "Distant Birds route finder");
+        thread.setDaemon(true);
+        thread.setPriority(Thread.MIN_PRIORITY);
+        return thread;
+    });
+    /** Only used on the route finder's thread. */
+    private final TerrainScanner scanner = new TerrainScanner();
+    private Future<Result> pending;
+
+    boolean isBusy() {
+        return pending != null;
+    }
+
+    /**
+     * @param wanted   one entry for each new route
+     * @param existing routes to keep away from
+     */
+    void start(IDhApiLevelWrapper level, double eyeX, double eyeY, double eyeZ, List<Habitat> wanted,
+        List<Route> existing) {
+        pending = executor.submit(() -> {
+            long startTime = System.nanoTime();
+            HeightMap map = scanner.scan(level, eyeX, eyeZ, executor::isShutdown);
+            if (map == null) {
+                return null;
+            }
+            RoutePlanner planner = new RoutePlanner(map, eyeX, eyeY, eyeZ, new Random());
+            List<Plan> plans = new ArrayList<>();
+            List<Route> taken = new ArrayList<>(existing);
+            for (Habitat habitat : wanted) {
+                Route route = planner.plan(habitat, taken);
+                if (route != null) {
+                    plans.add(new Plan(habitat, route));
+                    taken.add(route);
+                }
+            }
+            DistantBirds.LOG.info(
+                "Found {} of {} routes near x={}, z={} in {} ms.",
+                plans.size(),
+                wanted.size(),
+                (int) eyeX,
+                (int) eyeZ,
+                (System.nanoTime() - startTime) / 1000000);
+            return new Result(map, plans);
+        });
+    }
+
+    /** Returns null until the routes are ready, and then returns them once. */
+    Result poll() throws ExecutionException, InterruptedException {
+        if (pending == null || !pending.isDone()) {
+            return null;
+        }
+        Future<Result> done = pending;
+        pending = null;
+        return done.get();
+    }
+
+    /** Ignores the search in progress, but keeps the terrain it has read. A new search can start straight away. */
+    void forget() {
+        pending = null;
+    }
+
+    /**
+     * Stops the thread. Distant Horizons drops waiting reads when it leaves a world, so without the interrupt the
+     * thread
+     * could wait forever.
+     */
+    void close() {
+        executor.shutdownNow();
+    }
+}

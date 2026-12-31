@@ -1,0 +1,107 @@
+package com.xyrth.distantbirds.dh;
+
+import java.util.List;
+
+import com.seibel.distanthorizons.api.DhApi;
+import com.seibel.distanthorizons.api.interfaces.render.IDhApiCustomRenderRegister;
+import com.seibel.distanthorizons.api.interfaces.render.IDhApiRenderableBoxGroup;
+import com.seibel.distanthorizons.api.objects.math.DhApiVec3d;
+import com.seibel.distanthorizons.api.objects.render.DhApiRenderableBox;
+
+/**
+ * One bird in a {@link Flock}. Distant Horizons draws the distant version, but vanilla terrain covers that even when
+ * the terrain is behind it. So we draw the close version until no vanilla terrain can be behind the bird.
+ */
+class Bird {
+
+    private static final String GROUP_NAME = "DistantBirds:Bird";
+    /**
+     * Blocks past the render distance where the close version takes over. Vanilla draws every chunk that has a corner
+     * within the render distance, so its terrain can reach the diagonal of a chunk, 23 blocks, farther than that.
+     */
+    private static final double MARGIN = 24;
+    /** Birds go this much farther out before switching back, so they can't flicker at the edge. */
+    static final double LEAVING_MARGIN = 32;
+    /**
+     * Part of the render distance beyond which the distant version stays on as well, because the close one may be
+     * faded out along with everything vanilla. Distant Horizons does that without shaders, and starts nearer when the
+     * player moves fast. Some shader packs do it at the render distance. Both count height, so the fade is a sphere.
+     */
+    private static final double FADE_START = 0.5;
+
+    /** Tells whether the client has the chunk at a block position. */
+    interface ChunkCheck {
+
+        boolean isLoaded(double x, double z);
+    }
+
+    final DhApiVec3d position = new DhApiVec3d();
+    /** Direction of travel in radians, where 0 faces +Z and a quarter turn faces +X. */
+    double yaw;
+    /** Position in the wingbeat, from 0 to 1. */
+    double beat;
+    /** Whether to draw the close version. */
+    boolean close;
+    /** Whether Distant Horizons should draw the distant version. Near the edge, both are on. */
+    boolean distant;
+
+    private IDhApiRenderableBoxGroup group;
+    private List<DhApiRenderableBox> shownBoxes;
+
+    /** Decides which versions to show from here. */
+    void chooseVersions(double viewerX, double viewerY, double viewerZ, double renderDistance, ChunkCheck chunks) {
+        double dx = position.x - viewerX;
+        double dy = position.y - viewerY;
+        double dz = position.z - viewerZ;
+        double distance = Math.sqrt(dx * dx + dz * dz);
+        double margin = close ? LEAVING_MARGIN : MARGIN;
+        // Servers may send fewer chunks than we asked for, so also check for one just in front of the bird.
+        double part = Math.max(1 - margin / Math.max(distance, 1), 0);
+        close = distance < renderDistance + margin && chunks.isLoaded(viewerX + dx * part, viewerZ + dz * part);
+        distant = !close || Math.sqrt(distance * distance + dy * dy) > renderDistance * FADE_START;
+    }
+
+    /** Shows, moves or hides the distant version. The register may be null if the level isn't ready. */
+    void updateBoxes(IDhApiCustomRenderRegister register, BirdBoxes boxes) {
+        if (!distant) {
+            if (group != null) {
+                group.setActive(false);
+            }
+            return;
+        }
+        if (register == null) {
+            return;
+        }
+
+        int pose = (int) (beat * BirdBoxes.POSES);
+        int heading = Math.floorMod((int) Math.round(yaw / (Math.PI * 2) * BirdBoxes.HEADINGS), BirdBoxes.HEADINGS);
+        List<DhApiRenderableBox> wanted = boxes.get(pose, heading);
+
+        if (group == null) {
+            group = DhApi.Delayed.customRenderObjectFactory
+                .createRelativePositionedGroup(GROUP_NAME, new DhApiVec3d(position.x, position.y, position.z), wanted);
+            // Ambient occlusion would add a dark smudge around something this small.
+            group.setSsaoEnabled(false);
+            register.add(group);
+        } else {
+            group.setOriginBlockPos(position);
+            group.setActive(true);
+            if (wanted != shownBoxes) {
+                group.clear();
+                group.addAll(wanted);
+                // Distant Horizons can lose this if it's still building the last pose. The next pose corrects that.
+                group.triggerBoxChange();
+            }
+        }
+        shownBoxes = wanted;
+    }
+
+    /** Removes the distant version. Distant Horizons frees its buffers once nothing refers to it. */
+    void detach(IDhApiCustomRenderRegister register) {
+        if (register != null && group != null) {
+            register.remove(group.getId());
+        }
+        group = null;
+        shownBoxes = null;
+    }
+}

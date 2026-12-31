@@ -1,0 +1,18 @@
+package com.xyrth.distantbirds.flight;
+
+/** The kind of terrain a flock follows. */
+public enum Habitat {
+
+    VALLEY(1, 14),
+    SKYLINE(-1, 26);
+
+    /** 1 to follow low ground, -1 to follow high ground. */
+    final int sign;
+    /** Blocks between the birds and the highest terrain near them. */
+    final double clearance;
+
+    Habitat(int sign, double clearance) {
+        this.sign = sign;
+        this.clearance = clearance;
+    }
+}

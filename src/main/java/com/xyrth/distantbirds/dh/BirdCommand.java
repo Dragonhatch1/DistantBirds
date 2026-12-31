@@ -8,15 +8,15 @@ import com.seibel.distanthorizons.api.DhApi;
 import com.xyrth.distantbirds.Config;
 
 /**
- * Temporary client command that reloads the config and puts the test goose ahead of the player: at the configured
- * distance, at a given distance, or where it keeps crossing between the close and distant versions.
+ * Client command that finds new flocks around the player. For testing, it can instead start one flock on a simple loop:
+ * at a given distance, or where it keeps crossing between the close and distant versions.
  */
-public class TestGooseCommand extends CommandBase {
+public class BirdCommand extends CommandBase {
 
-    private final TestGoose goose;
+    private final FlockManager manager;
 
-    TestGooseCommand(TestGoose goose) {
-        this.goose = goose;
+    BirdCommand(FlockManager manager) {
+        this.manager = manager;
     }
 
     @Override
@@ -44,11 +44,11 @@ public class TestGooseCommand extends CommandBase {
         Config.reload();
         String result;
         if (args.length == 0) {
-            result = goose.placeAgain(Config.testDistance);
+            result = manager.findNewFlocks();
         } else if ("swap".equals(args[0])) {
-            result = goose.placeAgain(TestGoose.AT_SWAP);
+            result = manager.startTestLoop(FlockManager.AT_SWAP);
         } else {
-            result = goose.placeAgain(parseIntBounded(sender, args[0], 0, 8192));
+            result = manager.startTestLoop(parseIntBounded(sender, args[0], 0, 8192));
         }
         sender.addChatMessage(new ChatComponentText(result));
         if (!DhApi.Delayed.configs.graphics()
@@ -57,7 +57,7 @@ public class TestGooseCommand extends CommandBase {
             .getValue()) {
             sender.addChatMessage(
                 new ChatComponentText(
-                    "Generic rendering is turned off in the Distant Horizons settings, so the goose is hidden."));
+                    "Generic rendering is turned off in the Distant Horizons settings, so distant birds are hidden."));
         }
     }
 }

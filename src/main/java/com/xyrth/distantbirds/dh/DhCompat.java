@@ -41,19 +41,19 @@ public class DhCompat {
             DhApi.getApiMinorVersion(),
             DhApi.getApiPatchVersion());
 
-        final TestGoose goose = new TestGoose();
+        final FlockManager flocks = new FlockManager();
         FMLCommonHandler.instance()
             .bus()
-            .register(goose);
-        MinecraftForge.EVENT_BUS.register(goose);
-        ClientCommandHandler.instance.registerCommand(new TestGooseCommand(goose));
+            .register(flocks);
+        MinecraftForge.EVENT_BUS.register(flocks);
+        ClientCommandHandler.instance.registerCommand(new BirdCommand(flocks));
 
         // Never cancel this event: that would stop Distant Horizons from rendering.
         DhApi.events.bind(DhApiBeforeRenderEvent.class, new DhApiBeforeRenderEvent() {
 
             @Override
             public void beforeRender(DhApiCancelableEventParam<DhApiRenderParam> event) {
-                goose.beforeRender(event.value);
+                flocks.beforeRender(event.value);
             }
         });
     }

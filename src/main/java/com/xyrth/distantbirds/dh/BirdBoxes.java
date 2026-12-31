@@ -15,14 +15,11 @@ class BirdBoxes {
     static final int HEADINGS = 16;
 
     private final BirdModel model;
-    /** Wingspan these boxes were built for, in blocks. */
-    final double wingspan;
     private final double cubeSize;
     private final List<List<DhApiRenderableBox>> cache = new ArrayList<>();
 
     BirdBoxes(BirdModel model, double wingspan) {
         this.model = model;
-        this.wingspan = wingspan;
         this.cubeSize = wingspan / model.widthInCubes();
         for (int i = 0; i < POSES * HEADINGS; i++) {
             cache.add(null);
