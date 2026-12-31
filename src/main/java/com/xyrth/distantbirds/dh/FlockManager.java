@@ -93,6 +93,8 @@ public class FlockManager implements BirdLayer.Drawer {
     private double aheadX;
     private double aheadZ;
     private boolean nearVanillaTerrain;
+    /** From {@link VanillaFade#start}. Until Distant Horizons has rendered, 0 keeps both versions on. */
+    private double fadeStart;
 
     // These belong to one level, so they must not outlive the world.
     private RouteFinder finder;
@@ -166,6 +168,7 @@ public class FlockManager implements BirdLayer.Drawer {
         }
         try {
             level = param.clientLevelWrapper;
+            fadeStart = VanillaFade.start(param, vanillaEdge());
             if (track(param.partialTicks)) {
                 updateBoxes(param);
             }
@@ -362,7 +365,7 @@ public class FlockManager implements BirdLayer.Drawer {
         for (Flock flock : flocks) {
             flock.move(ticks + (double) partialTicks);
             for (Bird bird : flock.birds) {
-                bird.chooseVersions(viewerX, viewerY, viewerZ, edge, FlockManager::isChunkLoaded);
+                bird.chooseVersions(viewerX, viewerY, viewerZ, edge, fadeStart, FlockManager::isChunkLoaded);
                 double distance = Math.hypot(bird.position.x - viewerX, bird.position.z - viewerZ);
                 nearVanillaTerrain |= distance < edge + LAYER_MARGIN;
             }

@@ -4,7 +4,7 @@ For a fresh Claude Code session in the new mod folder. Follow the `CLAUDE.md` in
 
 ## Where we left off (2026-12-31)
 
-**Done, and confirmed in game by the user:** Milestones 1 and 2, the close-up textured goose, life-sized birds, the V formation, terrain routes, new flocks turning up as you travel, and distant birds staying visible in front of DH terrain with shaders on (trap 9, `ShaderDepth`).
+**Done, and confirmed in game by the user:** Milestones 1 and 2, the close-up textured goose, life-sized birds, the V formation, terrain routes, new flocks turning up as you travel, and distant birds staying visible in front of DH terrain with shaders on (trap 9, `ShaderDepth`), and no more pixelated edges on birds (`VanillaFade`).
 
 **Built, but not yet tested in game.** Start here:
 1. *Birds vanishing near the edge of the render distance.* The swap between the two versions moved from inside the edge to 24-32 blocks past it, with both versions drawn near the edge.
@@ -12,7 +12,7 @@ For a fresh Claude Code session in the new mod folder. Follow the `CLAUDE.md` in
 
 3. *Distant birds too bright with shaders on.* They are now darkened to fit the pack (trap 10). Compare a flock with the terrain at noon, dusk and night, and in rain. `/distantbirds` rereads the brightness from the config file.
 
-To test the first two: run `/distantbirds swap`, watch the flock from the ground, then fly 200 blocks or more above it and come back down. Try it with shaders on and off. Birds should never blink out. Close to the edge a bird may look slightly thicker, because both versions are drawn.
+To test the first two: run `/distantbirds swap`, watch the flock from the ground, then fly 200 blocks or more above it and come back down. Try it with shaders on and off. Birds should never blink out. Close to the edge a bird may look blocky for a moment, because both versions are drawn while one fades into the other.
 
 **Next, in this order:**
 1. Speed up the terrain searches. The log shows 5-25 s for most and 59 s for the worst, so new flocks turn up late when flying fast. `RouteFinder` logs the time of each search. The cause hasn't been looked into yet.
@@ -141,7 +141,8 @@ Inside the vanilla terrain, birds switch from DH boxes to a smooth textured mode
 - `BirdLayer` is a client-only object in the world's weather effects, like lightning, so it draws with the entities. Don't use `RenderWorldLastEvent`: Angelica has already applied the shader pack by then.
 - Angelica's own `WorldDrawStage` API would also work, but 2.2.54 and older don't have it.
 - The switch happens 24-32 blocks *past* the render distance (`Bird.chooseVersions`). Vanilla terrain covers a DH bird even when the terrain is behind it, and reaches up to 23 blocks past the render distance. Much farther out, our own model would show through DH mountains.
-- Beyond half the render distance both versions are on, because our model may be faded out there along with everything vanilla. Without shaders DH does that, starting nearer when the player moves fast. With shaders the pack may do it at the render distance (Eclipse does, in `all_solid.fsh`).
+- From where vanilla starts to fade (`VanillaFade`), both versions are on, because our model fades out along with everything vanilla. Without shaders DH does that, starting nearer when the player moves fast. With shaders the pack may do it near the render distance (Eclipse does, in `all_solid.fsh`, from 0.98 to 1.03 of `far`, which newer Angelica versions report as one chunk less than the render distance).
+- Don't turn the boxes on any nearer than that. They stick out around the smooth model as grey and black squares, which looks like pixelated edges. Both used to be on from half the render distance.
 - Those fades use full 3D distance, so they form a **sphere**, while chunks are loaded by horizontal distance. So `close` is decided by horizontal distance, and `distant` by 3D distance.
 - Eclipse also hides DH objects nearer than 128 blocks, or wherever vanilla terrain was drawn (`DH_generic.fsh`).
 - `BirdMesh` and `BirdModel` share their proportions and wingbeat. Textures come from `make_textures.py` in the mockups folder.

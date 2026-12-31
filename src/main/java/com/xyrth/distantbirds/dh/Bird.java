@@ -22,12 +22,6 @@ class Bird {
     private static final double MARGIN = 24;
     /** Birds go this much farther out before switching back, so they can't flicker at the edge. */
     static final double LEAVING_MARGIN = 32;
-    /**
-     * Part of the render distance beyond which the distant version stays on as well, because the close one may be
-     * faded out along with everything vanilla. Distant Horizons does that without shaders, and starts nearer when the
-     * player moves fast. Some shader packs do it at the render distance. Both count height, so the fade is a sphere.
-     */
-    private static final double FADE_START = 0.5;
 
     /** Tells whether the client has the chunk at a block position. */
     interface ChunkCheck {
@@ -52,8 +46,14 @@ class Bird {
     /** How far above the bird the viewer is: 1 is straight above, 0 is level, and -1 is straight below. */
     private double viewedFrom;
 
-    /** Decides which versions to show from here. */
-    void chooseVersions(double viewerX, double viewerY, double viewerZ, double renderDistance, ChunkCheck chunks) {
+    /**
+     * Decides which versions to show from here.
+     *
+     * @param fadeStart from {@link VanillaFade#start}. The distant version is on from there, but no nearer, because its
+     *                  boxes stick out around the close version.
+     */
+    void chooseVersions(double viewerX, double viewerY, double viewerZ, double renderDistance, double fadeStart,
+        ChunkCheck chunks) {
         double dx = position.x - viewerX;
         double dy = position.y - viewerY;
         double dz = position.z - viewerZ;
@@ -63,7 +63,7 @@ class Bird {
         double part = Math.max(1 - margin / Math.max(distance, 1), 0);
         close = distance < renderDistance + margin && chunks.isLoaded(viewerX + dx * part, viewerZ + dz * part);
         double distance3d = Math.sqrt(distance * distance + dy * dy);
-        distant = !close || distance3d > renderDistance * FADE_START;
+        distant = !close || distance3d > fadeStart;
         viewedFrom = -dy / Math.max(distance3d, 1);
     }
 
