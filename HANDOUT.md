@@ -13,12 +13,12 @@ For a fresh Claude Code session in the new mod folder. Follow the `CLAUDE.md` in
 3. *Distant birds too bright with shaders on.* They are now darkened to fit the pack (trap 10). Compare a flock with the terrain at noon, dusk and night, and in rain. `/distantbirds` rereads the brightness from the config file.
 4. *Slow terrain searches.* **Recheck on the Main PC:** on the laptop they were still slow (2026-12-31), but it is a slower computer. They took 5-25 s before, and 59 s at worst, because `TerrainScanner` asked DH for 441 sections one at a time. It now asks for 4 at once, and checks unfinished sections less often (after 30 s, then 60 s, then every 120 s). Compare the log lines "Found ... routes", which give the reading and planning times separately, after joining and while flying fast. The laptop log shows why it was slow: reads mostly wait in line behind DH's own work. While DH was busy, 2-5 sections took 5-8 s, and 84 took 250 s. When it was calm, 53 took 1.3 s. If the Main PC is slow too, raise `READERS`: each round of reads waits in line once, so more at once means fewer rounds.
 5. *Raptors:* golden eagle, bald eagle and red-tailed hawk. `/distantbirds 60 golden_eagle` (or `bald_eagle`, `red_tailed_hawk`) shows three up close, and `/distantbirds swap golden_eagle` tests the change between versions. Plain `/distantbirds` should list "Raptors over a summit" near hills. Check the lean, the gliding, and the look with shaders on and off.
-6. *Night and rain.* `/time set 12000`, wait for sunset, and look away now and then: birds should leave without vanishing in plain view. `/time set 23000`: they should return soon after sunrise. `/toggledownfall`: fewer geese and no raptors, and the rest return afterwards.
+6. *Night and rain.* `/time set 12000`, wait for sunset, and look away now and then: birds should leave without vanishing in plain view. `/time set 23000`: they should return soon after sunrise. `/toggledownfall`: fewer brown geese, and no snow geese or raptors, and the rest return afterwards.
 7. *Biomes.* `/distantbirds biome` in a few biomes, then see whether the flocks that appear fit. Deserts should have raptors but no geese, and snow geese should stay out of snow. Best tested with BoP and RWG2 installed.
 8. *Config.* In `config/distantbirds.cfg`, change `density`, `size` and the `species` switches, then run `/distantbirds`. Everything should apply without a restart.
 9. *Gulls.* `/distantbirds 60 gull` shows nine up close, and `/distantbirds swap gull` tests the change between versions. Then run `/distantbirds` by a coast: groups of 5-9 should loop over the water.
 10. *Murmuration.* `/distantbirds 60 starling` shows it in the sky. For a real one, set `murmurationChance=1` in the config, stand in plains in clear weather, use `/time set 11700` and then `/distantbirds`: the birds should stream up out of the ground, and back down about a minute and a half later. Check the frame rate, and that birds more than 48 blocks away look like small crosses with wings instead of plain bricks.
-11. *Crows, ravens and herons.* `/distantbirds 60 crow` (or `raven`, `heron`) shows eight, two or one up close, and `/distantbirds swap crow` tests the change between versions. Then run `/distantbirds` in clear weather and again after `/toggledownfall`: rain should bring a second group of crows and of ravens, where the biomes suit them. Check that herons roughly follow rivers and swamps.
+11. *Crows, ravens and herons.* `/distantbirds 60 crow` (or `raven`, `heron`) shows eight, two or one up close, and `/distantbirds swap crow` tests the change between versions. Then run `/distantbirds` in clear weather and again after `/toggledownfall`: there should be up to two groups of crows in clear weather and one in rain, and one of ravens in both, where the biomes suit them. Check that herons roughly follow rivers and swamps.
 
 To test the first two: run `/distantbirds swap`, watch the flock from the ground, then fly 200 blocks or more above it and come back down. Try it with shaders on and off. Birds should never blink out. Close to the edge a bird may look blocky for a moment, because both versions are drawn while one fades into the other.
 
@@ -91,8 +91,8 @@ Life-sized birds are therefore small far away: a goose is about 7 px wide at 176
 | Red-tailed hawks | The same | 1.3 |
 | Gulls | Loose looping groups over ocean | 1.4 |
 | Starlings | Rare dusk murmuration, about 420 birds in the mockup | 0.4 |
-| Crows | 4-8 in a loose group, low over the countryside, more in rain | 0.95 |
-| Ravens | 1-2 along ridges, flapping and gliding in turn, more in rain | 1.3 |
+| Crows | 4-8 in a loose group, low over the countryside, fewer in rain | 0.95 |
+| Ravens | 1-2 along ridges, flapping and gliding in turn, also in rain | 1.3 |
 | Grey heron | Alone, low along rivers and over swamps | 1.85 |
 
 **Color rule:** pale birds against land, dark birds against sky. Brown geese vanished against the hills in the mockup.
@@ -198,7 +198,7 @@ If shaders or hiding fail here, rethink the approach before building more.
 
 **3. Flocks. Built, raptors not yet tested in game.** Snow geese in valleys, geese along the skyline, and circling raptors, with routes from DH terrain read on a background thread.
 
-Three snow goose and three brown goose flocks of 7-13 birds fly around the player, and up to two groups of 1-3 raptors.
+Up to two snow goose and two brown goose flocks of 7-13 birds fly around the player, and up to two groups of 1-3 raptors.
 - `flight` package, no Minecraft or DH: `RoutePlanner` walks along valleys or ridges in a `HeightMap` and builds a closed `Route` with safe heights.
 - `TerrainScanner` reads DH's saved heights every 8 blocks into chunk-sized cells, for `RouteFinder`'s thread, using 4 reader threads. It remembers them, and never triggers generation.
 - `FlockManager` starts and retires flocks out of sight (`Sightline`: hidden by terrain, behind the camera, or over 400 blocks away). It plans around the point the player is heading for, because around the player themselves new flocks almost only started behind them. Only the first flocks in a world may start in view.
@@ -207,7 +207,7 @@ Three snow goose and three brown goose flocks of 7-13 birds fly around the playe
 
 **4. Conditions and config.** Time of day, rain, biomes, density, size and a switch per species.
 
-Done, not yet tested in game: night and rain (`Conditions`). No birds from sunset (tick 12786) to sunrise (23215). In rain, one flock of each goose and no raptors. Birds still leave and return out of sight, but once it's dark they may also vanish from 100 blocks away. Test loops ignore these rules.
+Done, not yet tested in game: night and rain (`Conditions`). No birds from sunset (tick 12786) to sunrise (23215). In rain, one flock of brown geese, and no snow geese or raptors. Birds still leave and return out of sight, but once it's dark they may also vanish from 100 blocks away. Test loops ignore these rules.
 
 Done, not yet tested in game: biomes (`BirdBiomes`). It goes by Forge's `BiomeDictionary` tags, so Biomes O' Plenty (BoP), RWG2 and other mods work without a list, with a few exceptions by name. `TerrainScanner` keeps the birds of each cell, also far outside the loaded chunks, and `RoutePlanner` uses them. Geese need about 70% of the path they first plan to be where they live (the smoothed loop can have less, 55% at worst in tests). Raptors live at their summit. `/distantbirds biome` tells which birds live where the player stands. An unknown biome allows every bird.
 
@@ -244,7 +244,7 @@ Done, not yet tested in game: the murmuration (`Murmuration`, `StarlingBoxes`, `
 
 **6. Rain birds.** Done, not yet tested in game: crows, ravens and grey herons (`LooseFlock`, `CrowMesh`, `RavenMesh`, `HeronMesh`, `Habitat.WOODS`, `RIDGE` and `WETLAND`).
 
-- In clear weather there is one group of each. In rain there are two of crows and two of ravens, to fill the sky that raptors and most geese leave.
+- In clear weather there are two groups of crows, one of ravens and one heron. In rain there is one of each.
 - They fly the same kind of terrain loops as geese, and are planned before them, because the many geese would take the room. Only 40% of a heron's path has to be over wetland, because rivers are narrow.
 - The approved mockup is `rainbirds.html` in `ClaudeReferences\DistantBirds-Mockups`. It also paints the textures: they are its "Close-up texture" canvases, saved as they are. They share the raptors' layout, and the heron's legs use a corner that those leave empty. The user doesn't want mallards.
 - In tests outside the game, on 40 generated landscapes, every flock found a route in rain, geese and raptors found as many as before within one route, and planning took about a third longer (54 to 73 ms).

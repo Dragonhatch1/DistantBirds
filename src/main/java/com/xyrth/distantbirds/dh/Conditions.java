@@ -10,16 +10,16 @@ import com.xyrth.distantbirds.flight.Habitat;
 /** Decides how many flocks should be out, from the time of day, the weather and the config. */
 final class Conditions {
 
-    private static final int GEESE = 3;
+    private static final int GEESE = 2;
     private static final int GEESE_IN_RAIN = 1;
+    private static final int SNOW_GEESE_IN_RAIN = 0;
     private static final int RAPTORS = 2;
     private static final int GULLS = 2;
     private static final int GULLS_IN_RAIN = 1;
-    // Crows and ravens don't mind rain, and fill the sky that the others leave empty.
-    private static final int CROWS = 1;
-    private static final int CROWS_IN_RAIN = 2;
+    private static final int CROWS = 2;
+    private static final int CROWS_IN_RAIN = 1;
+    // Ravens and herons don't mind rain.
     private static final int RAVENS = 1;
-    private static final int RAVENS_IN_RAIN = 2;
     private static final int HERONS = 1;
 
     /** Strength at which it counts as raining. Rain takes a few seconds to start or stop. */
@@ -109,10 +109,13 @@ final class Conditions {
             return raining ? CROWS_IN_RAIN : CROWS;
         }
         if (habitat == Habitat.RIDGE) {
-            return raining ? RAVENS_IN_RAIN : RAVENS;
+            return RAVENS;
         }
         if (habitat == Habitat.WETLAND) {
             return HERONS;
+        }
+        if (habitat == Habitat.VALLEY) {
+            return raining ? SNOW_GEESE_IN_RAIN : GEESE;
         }
         return raining ? GEESE_IN_RAIN : GEESE;
     }
