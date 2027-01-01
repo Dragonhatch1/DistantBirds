@@ -1,5 +1,7 @@
 package com.xyrth.distantbirds.dh;
 
+import java.io.Closeable;
+import java.io.IOException;
 import java.util.List;
 
 import com.seibel.distanthorizons.api.DhApi;
@@ -7,6 +9,7 @@ import com.seibel.distanthorizons.api.interfaces.render.IDhApiCustomRenderRegist
 import com.seibel.distanthorizons.api.interfaces.render.IDhApiRenderableBoxGroup;
 import com.seibel.distanthorizons.api.objects.math.DhApiVec3d;
 import com.seibel.distanthorizons.api.objects.render.DhApiRenderableBox;
+import com.xyrth.distantbirds.DistantBirds;
 
 /**
  * One bird in a {@link Flock}. Distant Horizons draws the distant version, but vanilla terrain covers that even when
@@ -135,11 +138,29 @@ class Bird {
         }
     }
 
-    /** Removes the distant version. Distant Horizons frees its buffers once nothing refers to it. */
+    /** Removes the distant version, and frees its buffers. */
     void detach(IDhApiCustomRenderRegister register) {
-        if (register != null && group != null) {
-            register.remove(group.getId());
-        }
+        IDhApiRenderableBoxGroup removed = group;
         group = null;
+        if (register != null && removed != null) {
+            register.remove(removed.getId());
+            freeBuffers(removed);
+        }
+    }
+
+    /**
+     * Distant Horizons doesn't free the buffers of a removed group by itself. Closing it isn't part of the API, but its
+     * groups can do it, and wait for the render thread by themselves.
+     */
+    private static void freeBuffers(IDhApiRenderableBoxGroup removed) {
+        try {
+            // Without a container it was never drawn. Then it has no buffers, and closing it would fail.
+            if (removed instanceof Closeable && removed.getRenderVertexBufferContainer() != null) {
+                ((Closeable) removed).close();
+            }
+        } catch (IOException | LinkageError e) {
+            // Other versions may not have the container. Leaking a little is better than crashing.
+            DistantBirds.LOG.warn("Could not free the buffers of a distant bird.", e);
+        }
     }
 }

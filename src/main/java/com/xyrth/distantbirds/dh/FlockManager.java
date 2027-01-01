@@ -187,6 +187,7 @@ public class FlockManager implements BirdLayer.Drawer {
                 finder = null;
             }
             biomes = null;
+            failed = false;
             testing = false;
             announce = false;
         }
@@ -222,10 +223,16 @@ public class FlockManager implements BirdLayer.Drawer {
         }
     }
 
-    /** Gives up, rather than logging the same error every frame. */
+    /** Gives up until the next world, rather than logging the same error every frame. */
     private void fail(Throwable e) {
         failed = true;
         DistantBirds.LOG.error("Could not update the birds. Use /distantbirds to try again.", e);
+        try {
+            // Distant Horizons would keep drawing them where they are.
+            clear();
+        } catch (Exception | LinkageError e2) {
+            DistantBirds.LOG.error("Could not remove the birds either.", e2);
+        }
     }
 
     private static boolean isWorldReady() {
@@ -619,13 +626,16 @@ public class FlockManager implements BirdLayer.Drawer {
         if (clearFog) {
             GL11.glDisable(GL11.GL_FOG);
         }
-        for (Flock flock : flocks) {
-            if (flock.isAnyClose()) {
-                drawMeshes(flock);
+        try {
+            for (Flock flock : flocks) {
+                if (flock.isAnyClose()) {
+                    drawMeshes(flock);
+                }
             }
-        }
-        if (clearFog) {
-            GL11.glEnable(GL11.GL_FOG);
+        } finally {
+            if (clearFog) {
+                GL11.glEnable(GL11.GL_FOG);
+            }
         }
     }
 
@@ -636,8 +646,12 @@ public class FlockManager implements BirdLayer.Drawer {
         BirdMesh mesh = meshOf(flock.model);
         Tessellator tessellator = Tessellator.instance;
         tessellator.startDrawingQuads();
-        flock.drawClose(mesh, RenderManager.renderPosX, RenderManager.renderPosY, RenderManager.renderPosZ);
-        tessellator.draw();
+        try {
+            flock.drawClose(mesh, RenderManager.renderPosX, RenderManager.renderPosY, RenderManager.renderPosZ);
+        } finally {
+            // If it stayed open, the next thing that Minecraft draws would crash.
+            tessellator.draw();
+        }
     }
 
     private BirdMesh meshOf(BirdModel model) {
