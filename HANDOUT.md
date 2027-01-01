@@ -17,7 +17,7 @@ For a fresh Claude Code session in the new mod folder. Follow the `CLAUDE.md` in
 7. *Biomes.* `/distantbirds biome` in a few biomes, then see whether the flocks that appear fit. Deserts should have raptors but no geese, and snow geese should stay out of snow. Best tested with BoP and RWG2 installed.
 8. *Config.* In `config/distantbirds.cfg`, change `density`, `size` and the `species` switches, then run `/distantbirds`. Everything should apply without a restart.
 9. *Gulls.* `/distantbirds 60 gull` shows nine up close, and `/distantbirds swap gull` tests the change between versions. Then run `/distantbirds` by a coast: groups of 5-9 should loop over the water.
-10. *Murmuration.* `/distantbirds 60 starling` shows it in the sky. For a real one, set `murmurationChance=1` in the config, stand in plains in clear weather, use `/time set 11700` and then `/distantbirds`: the birds should stream up out of the ground, and back down about a minute and a half later. Check the frame rate.
+10. *Murmuration.* `/distantbirds 60 starling` shows it in the sky. For a real one, set `murmurationChance=1` in the config, stand in plains in clear weather, use `/time set 11700` and then `/distantbirds`: the birds should stream up out of the ground, and back down about a minute and a half later. Check the frame rate, and that birds more than 48 blocks away look like small crosses with wings instead of plain bricks.
 
 To test the first two: run `/distantbirds swap`, watch the flock from the ground, then fly 200 blocks or more above it and come back down. Try it with shaders on and off. Birds should never blink out. Close to the edge a bird may look blocky for a moment, because both versions are drawn while one fades into the other.
 
@@ -232,7 +232,7 @@ Done, not yet tested in game: the murmuration (`Murmuration`, `StarlingBoxes`, `
 
 - Moving a DH box group is free, but each group is a draw call and each change to its boxes an upload. So the birds are 60 rigid clusters of 7, which overlap and slide through each other. Each cluster makes its boxes again every 4 seconds, only to follow the light.
 - It streams up out of the ground and back down (`leave`, `hasLeft`), so it may start and end in view.
-- At normal render distances most of it counts as close. Full models took about 3.5 ms a frame there, so birds more than 48 blocks away are single boxes, which took 0.2 ms. Both were measured outside the game, without OpenGL. **Measure it with Spark before raising `CLUSTERS`.**
+- At normal render distances most of it counts as close. Full models took about 3.5 ms a frame there, so birds more than 48 blocks away are plain boxes, which took 0.2 ms when each bird was one box. Both were measured outside the game, without OpenGL. Each bird is now two boxes (`StarlingBoxes.shape`): a body crossed by a wing bar, as "Bold wings" in `murmuration.html` in the mockups folder. That isn't measured yet. **Measure it with Spark before raising `CLUSTERS`.**
 - The texture comes from `StarlingTextures.java`, and `starlings-preview.png` shows it from 180 blocks away, both in `ClaudeReferences\DistantBirds-Mockups`.
 
 **Later, if wanted:** seasonal migration tied to the user's Seasonal Changes mod, and nearby birds, which would need our own renderer.

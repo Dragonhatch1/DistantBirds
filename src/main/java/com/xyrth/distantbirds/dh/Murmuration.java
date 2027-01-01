@@ -39,7 +39,7 @@ class Murmuration extends Flock {
     static final int ALOFT_TICKS = (int) ((CLIMB_SECONDS + STREAM_SECONDS) * 20);
     /** Blocks below the highest ground where the birds come from. */
     private static final double ROOST_DEPTH = 25;
-    /** Blocks from the camera where a starling is too small to have a shape. */
+    /** Blocks from the camera where a starling is too small for its textured model. */
     private static final double SHAPE_DISTANCE = 48;
     private static final double WINGBEATS_PER_SECOND = 7;
     /** How often each cluster makes its boxes again, which is only needed to follow the light. */
@@ -188,13 +188,15 @@ class Murmuration extends Flock {
             if (x * x + y * y + z * z > SHAPE_DISTANCE * SHAPE_DISTANCE) {
                 for (int j = 0; j < BIRDS_PER_CLUSTER; j++) {
                     double[] offset = OFFSETS[i][j];
-                    StarlingMesh.drawBox(
-                        x + offset[0],
-                        y + offset[1],
-                        z + offset[2],
-                        StarlingBoxes.halfWidth(j, wingspan),
-                        StarlingBoxes.halfHeight(wingspan),
-                        StarlingBoxes.halfWidth(j + 1, wingspan));
+                    for (double[] box : StarlingBoxes.shape(j)) {
+                        StarlingMesh.drawBox(
+                            x + offset[0] + box[0] * wingspan,
+                            y + offset[1] + box[1] * wingspan,
+                            z + offset[2] + box[2] * wingspan,
+                            box[3] * wingspan,
+                            box[4] * wingspan,
+                            box[5] * wingspan);
+                    }
                 }
                 continue;
             }
