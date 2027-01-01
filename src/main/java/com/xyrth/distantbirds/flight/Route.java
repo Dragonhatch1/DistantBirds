@@ -13,12 +13,19 @@ public class Route {
     public final double length;
     public final double centerX;
     public final double centerZ;
+    /** Whether this is a circle, rather than a loop that follows the terrain. */
+    public final boolean circular;
 
     Route(double[] x, double[] y, double[] z, double length) {
+        this(x, y, z, length, false);
+    }
+
+    private Route(double[] x, double[] y, double[] z, double length, boolean circular) {
         this.x = x;
         this.y = y;
         this.z = z;
         this.length = length;
+        this.circular = circular;
         double sumX = 0;
         double sumZ = 0;
         for (int i = 0; i < x.length; i++) {
@@ -29,7 +36,7 @@ public class Route {
         this.centerZ = sumZ / z.length;
     }
 
-    /** A level circle. */
+    /** A level circle, flown with the center on the -X side of a bird that faces +Z. */
     public static Route circle(double centerX, double y, double centerZ, double radius) {
         double length = Math.PI * 2 * radius;
         int count = (int) Math.round(length / SPACING);
@@ -42,7 +49,7 @@ public class Route {
             pointsY[i] = y;
             pointsZ[i] = centerZ + Math.sin(angle) * radius;
         }
-        return new Route(pointsX, pointsY, pointsZ, length);
+        return new Route(pointsX, pointsY, pointsZ, length, true);
     }
 
     /** Finds a position on the loop. Any distance works, because it wraps around. */

@@ -7,7 +7,8 @@ import java.util.Random;
 
 /**
  * Finds loops that follow the terrain. It walks along the valley or ridge from many starting points, scores the paths,
- * and turns the best one into a long, narrow loop. Slow, so don't use it on the client thread.
+ * and turns the best one into a long, narrow loop. Raptors get a circle around a summit instead. Slow, so don't use it
+ * on the client thread.
  */
 public class RoutePlanner {
 
@@ -42,6 +43,20 @@ public class RoutePlanner {
 
     private static final int CANDIDATES_TO_BUILD = 40;
 
+    // Circles around summits
+    public static final double CIRCLE_RADIUS = 40;
+    /** Birds may circle this much wider than the route. */
+    public static final double WIDEST_CIRCLE = 1.3;
+    /** A lone raptor is hard to see much farther away than this. */
+    private static final double FARTHEST_PEAK = 300;
+    private static final double BEST_PEAK = 180;
+    /** Cells around a summit that must not be higher. */
+    private static final int SUMMIT_RADIUS = 4;
+    /** Blocks that a summit must stand above the average of the land around it. */
+    private static final double LOWEST_SUMMIT = 12;
+    /** Gap between a circle and a flock that passes it at the same height. */
+    private static final double PASSING_GAP = 12;
+
     private final HeightMap map;
     private final float[] land;
     private final float[] surroundings;
@@ -63,6 +78,9 @@ public class RoutePlanner {
 
     /** Returns null if nothing fits, usually because too little of the terrain is known. */
     public Route plan(Habitat habitat, List<Route> existing) {
+        if (habitat == Habitat.PEAK) {
+            return planCircle(existing);
+        }
         List<Path> paths = new ArrayList<>();
         int reach = (int) (FARTHEST_MIDDLE / HeightMap.CELL);
         for (int cellX = -reach; cellX <= reach; cellX += 2) {
@@ -87,6 +105,92 @@ public class RoutePlanner {
             }
         }
         return null;
+    }
+
+    /** Finds the best summit to circle. Returns null if there is none, which is normal in flat land. */
+    private Route planCircle(List<Route> existing) {
+        Route best = null;
+        double bestScore = Double.NEGATIVE_INFINITY;
+        int eyeCellX = (int) Math.floor(eyeX / HeightMap.CELL);
+        int eyeCellZ = (int) Math.floor(eyeZ / HeightMap.CELL);
+        int reach = (int) (FARTHEST_PEAK / HeightMap.CELL);
+        for (int cellX = eyeCellX - reach; cellX <= eyeCellX + reach; cellX++) {
+            for (int cellZ = eyeCellZ - reach; cellZ <= eyeCellZ + reach; cellZ++) {
+                double centerX = (cellX + 0.5) * HeightMap.CELL;
+                double centerZ = (cellZ + 0.5) * HeightMap.CELL;
+                double distance = Math.hypot(centerX - eyeX, centerZ - eyeZ);
+                if (distance < NEAREST_MIDDLE || distance > FARTHEST_PEAK || !isSummit(cellX, cellZ)) {
+                    continue;
+                }
+                double relief = sample(land, centerX, centerZ) - sample(surroundings, centerX, centerZ);
+                double height = highestAround(centerX, centerZ) + Habitat.PEAK.clearance;
+                // Unknown terrain gives NaN, which fails both of these.
+                if (!(relief >= LOWEST_SUMMIT) || !(height > 0) || !isFree(centerX, height, centerZ, existing)) {
+                    continue;
+                }
+                boolean visible = map.canSee(eyeX, eyeY, eyeZ, centerX, height, centerZ);
+                double score = Math.min(relief, 50) + (visible ? 40 : 0)
+                    - Math.abs(distance - BEST_PEAK) / 6
+                    + random.nextDouble() * 10;
+                if (score > bestScore) {
+                    bestScore = score;
+                    best = Route.circle(centerX, height, centerZ, CIRCLE_RADIUS);
+                }
+            }
+        }
+        return best;
+    }
+
+    private boolean isSummit(int cellX, int cellZ) {
+        float height = blurred(cellX, cellZ);
+        for (int x = -SUMMIT_RADIUS; x <= SUMMIT_RADIUS; x++) {
+            for (int z = -SUMMIT_RADIUS; z <= SUMMIT_RADIUS; z++) {
+                if (!(blurred(cellX + x, cellZ + z) <= height)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private float blurred(int cellX, int cellZ) {
+        int column = cellX - map.minX();
+        int row = cellZ - map.minZ();
+        int width = map.width();
+        return column < 0 || row < 0 || column >= width || row >= width ? Float.NaN : land[column * width + row];
+    }
+
+    /** Highest terrain that birds circling here could pass over, or NaN if some of it is unknown. */
+    private double highestAround(double centerX, double centerZ) {
+        double reach = CIRCLE_RADIUS * WIDEST_CIRCLE + HeightMap.CELL;
+        double highest = Double.NEGATIVE_INFINITY;
+        for (double x = -reach; x <= reach; x += HeightMap.CELL / 2.0) {
+            for (double z = -reach; z <= reach; z += HeightMap.CELL / 2.0) {
+                // Math.max keeps NaN.
+                highest = Math.max(highest, map.at(centerX + x, centerZ + z));
+            }
+        }
+        return highest;
+    }
+
+    /** Whether a circle here would stay clear of the other flocks. */
+    private static boolean isFree(double centerX, double height, double centerZ, List<Route> existing) {
+        for (Route route : existing) {
+            if (route.circular) {
+                if (Math.hypot(centerX - route.centerX, centerZ - route.centerZ) < SEPARATION) {
+                    return false;
+                }
+                continue;
+            }
+            double gap = CIRCLE_RADIUS * WIDEST_CIRCLE + FORMATION_REACH + PASSING_GAP;
+            for (int i = 0; i < route.x.length; i++) {
+                if (Math.abs(height - route.y[i]) < PASSING_GAP * 2
+                    && Math.hypot(centerX - route.x[i], centerZ - route.z[i]) < gap) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     private static class Path implements Comparable<Path> {
@@ -159,6 +263,15 @@ public class RoutePlanner {
             return false;
         }
         for (Route route : existing) {
+            if (route.circular) {
+                double gap = CIRCLE_RADIUS * WIDEST_CIRCLE + HALF_WIDTH + FORMATION_REACH + PASSING_GAP;
+                for (int i = 0; i < count; i++) {
+                    if (Math.hypot(path.x[i] - route.centerX, path.z[i] - route.centerZ) < gap) {
+                        return false;
+                    }
+                }
+                continue;
+            }
             if (Math.hypot(middleX - route.centerX, middleZ - route.centerZ) < SEPARATION) {
                 return false;
             }

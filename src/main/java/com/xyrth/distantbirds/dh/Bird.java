@@ -34,6 +34,8 @@ class Bird {
     double yaw;
     /** Position in the wingbeat, from 0 to 1. */
     double beat;
+    /** Strength of the wingbeat, from 0 for gliding to 1. */
+    double flapping = 1;
     /** Whether to draw the close version. */
     boolean close;
     /** Whether Distant Horizons should draw the distant version. Near the edge, both are on. */
@@ -84,7 +86,7 @@ class Bird {
             return;
         }
 
-        int pose = (int) (beat * BirdBoxes.POSES);
+        int pose = flapping > 0 ? (int) (beat * BirdBoxes.POSES) : BirdBoxes.GLIDING;
         int heading = Math.floorMod((int) Math.round(yaw / (Math.PI * 2) * BirdBoxes.HEADINGS), BirdBoxes.HEADINGS);
 
         if (group == null) {

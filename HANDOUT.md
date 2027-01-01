@@ -11,19 +11,19 @@ For a fresh Claude Code session in the new mod folder. Follow the `CLAUDE.md` in
 2. *Birds vanishing when the player flies up, and coming back on the way down.* The shader pack and DH fade everything vanilla by full 3D distance, so the fade is a sphere around the player. The swap ignored height. It now counts it.
 
 3. *Distant birds too bright with shaders on.* They are now darkened to fit the pack (trap 10). Compare a flock with the terrain at noon, dusk and night, and in rain. `/distantbirds` rereads the brightness from the config file.
+4. *Slow terrain searches.* **Recheck on the Main PC:** on the laptop they were still slow (2026-12-31), but it is a slower computer. They took 5-25 s before, and 59 s at worst, because `TerrainScanner` asked DH for 441 sections one at a time. It now asks for 4 at once, and checks unfinished sections less often (after 30 s, then 60 s, then every 120 s). Compare the log lines "Found ... routes", which give the reading and planning times separately, after joining and while flying fast. The laptop log shows why it was slow: reads mostly wait in line behind DH's own work. While DH was busy, 2-5 sections took 5-8 s, and 84 took 250 s. When it was calm, 53 took 1.3 s. If the Main PC is slow too, raise `READERS`: each round of reads waits in line once, so more at once means fewer rounds.
+5. *Raptors:* golden eagle, bald eagle and red-tailed hawk. `/distantbirds 60 golden_eagle` (or `bald_eagle`, `red_tailed_hawk`) shows three up close, and `/distantbirds swap golden_eagle` tests the change between versions. Plain `/distantbirds` should list "Raptors over a summit" near hills. Check the lean, the gliding, and the look with shaders on and off.
 
 To test the first two: run `/distantbirds swap`, watch the flock from the ground, then fly 200 blocks or more above it and come back down. Try it with shaders on and off. Birds should never blink out. Close to the edge a bird may look blocky for a moment, because both versions are drawn while one fades into the other.
 
 **Next, in this order:**
-1. Speed up the terrain searches. The log shows 5-25 s for most and 59 s for the worst, so new flocks turn up late when flying fast. `RouteFinder` logs the time of each search. The cause hasn't been looked into yet.
-2. Take a Spark profile. Performance hasn't been measured.
-3. Raptors, to finish Milestone 3. Make a mockup in the ClaudeReferences folder and get it approved first.
-4. Milestone 4.
+1. Take a Spark profile (the user put this off on 2026-12-31). Performance hasn't been measured.
+2. Milestone 4.
 
 **Known problems**
 - With the shader pack already on, joining a world can crash inside NVIDIA's driver (`nvoglv64.dll`). The cause is unknown. Workaround: join with shaders off, then turn them on.
 - A bird just past the edge can briefly show through a DH hill in front of it.
-- Leaving a world can log a harmless DH error, "getTerrainDataColumnArray operation canceled".
+- Leaving a world during a search can log a harmless DH error, "getTerrainDataColumnArray operation canceled", up to 4 times.
 
 **Never tested:** multiplayer, a dedicated server, and DH versions other than 3.4.1.1.
 
@@ -81,7 +81,8 @@ Life-sized birds are therefore small far away: a goose is about 7 px wide at 176
 |---|---|---|
 | Snow geese (white) | V-formation, low through valleys | 1.7 |
 | Geese (brown) | V-formation, high along the skyline | 1.7 |
-| Raptors | 1-3 circling a peak, mostly gliding | 2.0 |
+| Golden and bald eagles | 1-3 circling a peak, mostly gliding | 2.0 |
+| Red-tailed hawks | The same | 1.3 |
 | Gulls | Loose looping groups over ocean | 1.4 |
 | Starlings | Rare dusk murmuration, about 420 birds in the mockup | 0.4 |
 
@@ -186,13 +187,14 @@ Add the DH jar to `.gitignore`. It's about 48 MB and isn't ours to redistribute.
 
 If shaders or hiding fail here, rethink the approach before building more.
 
-**3. Flocks. In progress.** Snow geese in valleys, geese along the skyline, and circling raptors, with routes from DH terrain read on a background thread.
+**3. Flocks. Built, raptors not yet tested in game.** Snow geese in valleys, geese along the skyline, and circling raptors, with routes from DH terrain read on a background thread.
 
-Progress: three snow goose and three brown goose flocks of 7-13 birds fly around the player. Raptors are still to do.
+Three snow goose and three brown goose flocks of 7-13 birds fly around the player, and up to two groups of 1-3 raptors.
 - `flight` package, no Minecraft or DH: `RoutePlanner` walks along valleys or ridges in a `HeightMap` and builds a closed `Route` with safe heights.
-- `TerrainScanner` reads DH's saved heights every 8 blocks into chunk-sized cells, on `RouteFinder`'s thread. It remembers them, and never triggers generation.
+- `TerrainScanner` reads DH's saved heights every 8 blocks into chunk-sized cells, for `RouteFinder`'s thread, using 4 reader threads. It remembers them, and never triggers generation.
 - `FlockManager` starts and retires flocks out of sight (`Sightline`: hidden by terrain, behind the camera, or over 400 blocks away). It plans around the point the player is heading for, because around the player themselves new flocks almost only started behind them. Only the first flocks in a world may start in view.
-- `/distantbirds` finds new routes and lists them in chat. `/distantbirds <blocks>` and `/distantbirds swap` fly one test loop.
+- `Raptors` is a `Flock` that circles a summit from `RoutePlanner.planCircle`: the highest point within 64 blocks, at least 12 blocks above the land around it, and 90-300 blocks away. Flat land has none, so summits are only looked for every 30 s. Raptors use one fixed gliding pose besides the 6 of the wingbeat, and always circle the same way, so the lean is part of the model. The approved mockup is `raptors.html`, and `RaptorTextures.java` beside it paints the textures (both in `ClaudeReferences\DistantBirds-Mockups`, made on the laptop).
+- `/distantbirds` finds new routes and lists them in chat. `/distantbirds <blocks> [bird]` and `/distantbirds swap [bird]` fly one test loop.
 
 **4. Conditions and config.** Time of day, rain, biomes, density, size and a switch per species.
 

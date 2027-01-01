@@ -4,7 +4,9 @@ package com.xyrth.distantbirds.flight;
 public enum Habitat {
 
     VALLEY(1, 14),
-    SKYLINE(-1, 26);
+    SKYLINE(-1, 26),
+    /** Circles around a summit, instead of following the ground. */
+    PEAK(-1, 22);
 
     /** 1 to follow low ground, -1 to follow high ground. */
     final int sign;

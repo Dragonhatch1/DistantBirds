@@ -12,7 +12,10 @@ import com.xyrth.distantbirds.client.BirdModel;
 /** The Distant Horizons boxes for one bird at one size. Each pose and heading is built when needed, and then kept. */
 class BirdBoxes {
 
+    /** Poses of a wingbeat. */
     static final int POSES = 6;
+    /** The pose after those, for birds that glide. */
+    static final int GLIDING = POSES;
     static final int HEADINGS = 16;
     /** Steps of brightness, so that boxes can be reused until the light has really changed. */
     private static final int SHADES = 64;
@@ -21,12 +24,12 @@ class BirdBoxes {
     private final double cubeSize;
     private final List<List<DhApiRenderableBox>> cache = new ArrayList<>();
     /** The shade of each entry in the cache. Only the latest is kept, because the light keeps changing. */
-    private final int[] cachedShades = new int[POSES * HEADINGS];
+    private final int[] cachedShades = new int[(POSES + 1) * HEADINGS];
 
     BirdBoxes(BirdModel model, double wingspan) {
         this.model = model;
         this.cubeSize = wingspan / model.widthInCubes();
-        for (int i = 0; i < POSES * HEADINGS; i++) {
+        for (int i = 0; i < (POSES + 1) * HEADINGS; i++) {
             cache.add(null);
         }
     }

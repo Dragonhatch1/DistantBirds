@@ -2,14 +2,17 @@ package com.xyrth.distantbirds.dh;
 
 import net.minecraft.command.CommandBase;
 import net.minecraft.command.ICommandSender;
+import net.minecraft.command.WrongUsageException;
 import net.minecraft.util.ChatComponentText;
 
 import com.seibel.distanthorizons.api.DhApi;
 import com.xyrth.distantbirds.Config;
+import com.xyrth.distantbirds.client.BirdModel;
 
 /**
  * Client command that finds new flocks around the player. For testing, it can instead start one flock on a simple loop:
  * at a given distance, or where it keeps crossing between the close and distant versions.
+ * Any bird can fly the loop, for example "/distantbirds 60 bald_eagle".
  */
 public class BirdCommand extends CommandBase {
 
@@ -26,7 +29,7 @@ public class BirdCommand extends CommandBase {
 
     @Override
     public String getCommandUsage(ICommandSender sender) {
-        return "/distantbirds [blocks | swap]";
+        return "/distantbirds [blocks | swap] [bird]";
     }
 
     @Override
@@ -45,10 +48,10 @@ public class BirdCommand extends CommandBase {
         String result;
         if (args.length == 0) {
             result = manager.findNewFlocks();
-        } else if ("swap".equals(args[0])) {
-            result = manager.startTestLoop(FlockManager.AT_SWAP);
         } else {
-            result = manager.startTestLoop(parseIntBounded(sender, args[0], 0, 8192));
+            BirdModel model = args.length > 1 ? findModel(args[1]) : BirdModel.GOOSE;
+            int distance = "swap".equals(args[0]) ? FlockManager.AT_SWAP : parseIntBounded(sender, args[0], 0, 8192);
+            result = manager.startTestLoop(distance, model);
         }
         sender.addChatMessage(new ChatComponentText(result));
         if (!DhApi.Delayed.configs.graphics()
@@ -59,5 +62,17 @@ public class BirdCommand extends CommandBase {
                 new ChatComponentText(
                     "Generic rendering is turned off in the Distant Horizons settings, so distant birds are hidden."));
         }
+    }
+
+    private static BirdModel findModel(String name) {
+        StringBuilder names = new StringBuilder();
+        for (BirdModel model : BirdModel.ALL) {
+            if (model.name.equals(name)) {
+                return model;
+            }
+            names.append(' ')
+                .append(model.name);
+        }
+        throw new WrongUsageException("Unknown bird. Choose from:" + names);
     }
 }

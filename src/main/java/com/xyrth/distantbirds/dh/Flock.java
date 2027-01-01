@@ -24,9 +24,9 @@ class Flock {
 
     /** Shared by the whole flock, because all of its birds are the same size. */
     private final BirdBoxes boxes;
-    private final double startDistance;
-    private final long startTick;
-    private final Route.Spot spot = new Route.Spot();
+    final double startDistance;
+    final long startTick;
+    final Route.Spot spot = new Route.Spot();
 
     /** @param startDistance where on the route the leader starts */
     Flock(BirdModel model, double wingspan, int size, Route route, double startDistance, long startTick) {

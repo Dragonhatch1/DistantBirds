@@ -3,14 +3,19 @@ package com.xyrth.distantbirds.client;
 import net.minecraft.client.renderer.Tessellator;
 
 /**
- * The smooth, textured bird used up close. It has the same proportions and wingbeat as {@link BirdModel}, so that
- * switching between the two is hard to notice. Sizes are in the same cubes, and the bird faces +Z.
+ * The smooth, textured goose used up close. It has the same proportions and wingbeat as {@link BirdModel}, so that
+ * switching between the two is hard to notice. Sizes are in the same cubes, and the bird faces +Z. {@link RaptorMesh}
+ * has the shape of the raptors.
  */
 public class BirdMesh {
 
+    /** Parts of the texture, for {@link #drawBlock}. */
+    static final int BODY_PART = 0;
+    static final int WING_PART = 1;
+
     private static final float TEXTURE_WIDTH = 64;
     private static final float TEXTURE_HEIGHT = 32;
-    private static final double TEXELS_PER_CUBE = 4;
+    static final double TEXELS_PER_CUBE = 4;
     /** Keeps samples off the border between two parts of the texture. */
     private static final double INSET = 0.05;
 
@@ -39,11 +44,11 @@ public class BirdMesh {
         { 2.5, 1.5, -1.4, 0.26 }, { 3.5, 1.5, -0.8, 0.22 }, { 4.5, 1.3, -0.5, 0.18 }, { 5.5, 0.6, -0.2, 0.12 } };
 
     // The block being drawn. Bits of a corner's index: 1 = right or outer side, 2 = top, 4 = front.
-    private final double[] cornerX = new double[8];
-    private final double[] cornerY = new double[8];
-    private final double[] cornerZ = new double[8];
+    final double[] cornerX = new double[8];
+    final double[] cornerY = new double[8];
+    final double[] cornerZ = new double[8];
     /** Distance along the wing for each corner, before the wing bends. */
-    private final double[] cornerReach = new double[8];
+    final double[] cornerReach = new double[8];
 
     private double originX;
     private double originY;
@@ -51,22 +56,32 @@ public class BirdMesh {
     private double cubeSize;
     private double cos;
     private double sin;
+    private double leanCos;
+    private double leanSin;
 
     /**
      * Adds the bird to the tessellator, which must be drawing quads.
      *
-     * @param x     middle of the bird, relative to the camera
-     * @param yaw   direction of travel in radians, where 0 faces +Z and a quarter turn faces +X
-     * @param phase position in the wingbeat in radians
+     * @param x        middle of the bird, relative to the camera
+     * @param yaw      direction of travel in radians, where 0 faces +Z and a quarter turn faces +X
+     * @param phase    position in the wingbeat in radians
+     * @param flapping strength of the wingbeat, from 0 for gliding to 1
      */
-    public void draw(double x, double y, double z, double yaw, double phase, double wingspan) {
+    public void draw(BirdModel model, double x, double y, double z, double yaw, double phase, double flapping,
+        double wingspan) {
         originX = x;
         originY = y;
         originZ = z;
-        cubeSize = wingspan / BirdModel.GOOSE.widthInCubes();
+        cubeSize = wingspan / model.widthInCubes();
         cos = Math.cos(yaw);
         sin = Math.sin(yaw);
+        leanCos = Math.cos(model.lean);
+        leanSin = Math.sin(model.lean);
+        drawParts(model, phase, flapping);
+    }
 
+    /** Sets the corners of each block, and draws it. */
+    void drawParts(BirdModel model, double phase, double flapping) {
         for (int i = 0; i < BODY.length; i += 2) {
             for (int corner = 0; corner < 8; corner++) {
                 double[] section = BODY[(corner & 4) == 0 ? i : i + 1];
@@ -74,26 +89,30 @@ public class BirdMesh {
                 cornerY[corner] = (corner & 2) == 0 ? section[2] : section[3];
                 cornerZ[corner] = section[0];
             }
-            drawBlock(false);
+            drawBlock(BODY_PART);
         }
 
         for (int side = -1; side <= 1; side += 2) {
             for (int i = 0; i < WING.length - 1; i++) {
                 for (int corner = 0; corner < 8; corner++) {
-                    double[] rib = WING[(corner & 1) == 0 ? i : i + 1];
-                    double height = BirdModel.wingHeight(rib[0], phase);
-                    // A raised or lowered wing doesn't reach as far out.
-                    cornerX[corner] = side * rib[0] * Math.cos(Math.atan(height / rib[0]) * 0.8);
-                    cornerY[corner] = height + ((corner & 2) == 0 ? -rib[3] : rib[3]) / 2;
-                    cornerZ[corner] = (corner & 4) == 0 ? rib[2] : rib[1];
-                    cornerReach[corner] = rib[0];
+                    setWingCorner(model, corner, side, (corner & 1) == 0 ? WING[i] : WING[i + 1], phase, flapping);
                 }
-                drawBlock(true);
+                drawBlock(WING_PART);
             }
         }
     }
 
-    private void drawBlock(boolean wing) {
+    /** @param side -1 or 1, for the wing on the -X or +X side */
+    void setWingCorner(BirdModel model, int corner, int side, double[] rib, double phase, double flapping) {
+        double height = model.wingHeight(rib[0], phase, flapping);
+        // A raised or lowered wing doesn't reach as far out.
+        cornerX[corner] = side * rib[0] * Math.cos(Math.atan(height / rib[0]) * 0.8);
+        cornerY[corner] = height + ((corner & 2) == 0 ? -rib[3] : rib[3]) / 2;
+        cornerZ[corner] = (corner & 4) == 0 ? rib[2] : rib[1];
+        cornerReach[corner] = rib[0];
+    }
+
+    void drawBlock(int part) {
         double middleX = 0;
         double middleY = 0;
         double middleZ = 0;
@@ -106,12 +125,12 @@ public class BirdMesh {
             // The other two bits, which run around the face.
             int across = axis == 1 ? 2 : 1;
             int along = axis == 4 ? 2 : 4;
-            drawFace(wing, axis, 0, across, along, middleX, middleY, middleZ);
-            drawFace(wing, axis, axis, across, along, middleX, middleY, middleZ);
+            drawFace(part, axis, 0, across, along, middleX, middleY, middleZ);
+            drawFace(part, axis, axis, across, along, middleX, middleY, middleZ);
         }
     }
 
-    private void drawFace(boolean wing, int axis, int side, int across, int along, double middleX, double middleY,
+    private void drawFace(int part, int axis, int side, int across, int along, double middleX, double middleY,
         double middleZ) {
         int a = side;
         int b = side | across;
@@ -138,42 +157,54 @@ public class BirdMesh {
         ny /= length;
         nz /= length;
 
-        Tessellator.instance.setNormal((float) (nx * cos + nz * sin), (float) ny, (float) (nz * cos - nx * sin));
+        double leanedX = nx * leanCos - ny * leanSin;
+        double leanedY = nx * leanSin + ny * leanCos;
+        Tessellator.instance
+            .setNormal((float) (leanedX * cos + nz * sin), (float) leanedY, (float) (nz * cos - leanedX * sin));
         // Keep the corners counterclockwise from outside.
-        addVertex(wing, axis, side, a);
-        addVertex(wing, axis, side, inward ? d : b);
-        addVertex(wing, axis, side, c);
-        addVertex(wing, axis, side, inward ? b : d);
+        addVertex(part, axis, side, a);
+        addVertex(part, axis, side, inward ? d : b);
+        addVertex(part, axis, side, c);
+        addVertex(part, axis, side, inward ? b : d);
     }
 
-    private void addVertex(boolean wing, int axis, int side, int corner) {
-        double x = cornerX[corner];
-        double y = cornerY[corner];
+    private void addVertex(int part, int axis, int side, int corner) {
+        double x = cornerX[corner] * leanCos - cornerY[corner] * leanSin;
+        double y = cornerX[corner] * leanSin + cornerY[corner] * leanCos;
         double z = cornerZ[corner];
-
-        double u;
-        double v;
-        if (wing) {
-            u = inset((cornerReach[corner] - WING_ROOT) * TEXELS_PER_CUBE, WING_TEXELS);
-            v = inset((WING_FRONT - z) * TEXELS_PER_CUBE, WING_CHORD_TEXELS);
-            if (axis == 2 && side == 0) {
-                u += WING_TEXELS;
-            }
-        } else {
-            u = inset((BEAK_TIP - z) * TEXELS_PER_CUBE, BODY_TEXELS);
-            v = inset((BODY_HALF_WIDTH - (axis == 2 ? x : y)) * TEXELS_PER_CUBE, BODY_HALF_WIDTH * 2 * TEXELS_PER_CUBE);
-            v += axis != 2 ? BODY_SIDE_V : side == 0 ? BODY_BOTTOM_V : BODY_TOP_V;
-        }
-
+        boolean underside = axis == 2 && side == 0;
         Tessellator.instance.addVertexWithUV(
             originX + (x * cos + z * sin) * cubeSize,
             originY + y * cubeSize,
             originZ + (z * cos - x * sin) * cubeSize,
-            u / TEXTURE_WIDTH,
-            v / TEXTURE_HEIGHT);
+            textureU(part, underside, corner) / TEXTURE_WIDTH,
+            textureV(part, axis == 2, underside, corner) / TEXTURE_HEIGHT);
     }
 
-    private static double inset(double texel, double size) {
+    /** Column of the texture for a corner, in texels. */
+    double textureU(int part, boolean underside, int corner) {
+        if (part == WING_PART) {
+            return inset((cornerReach[corner] - WING_ROOT) * TEXELS_PER_CUBE, WING_TEXELS)
+                + (underside ? WING_TEXELS : 0);
+        }
+        return inset((BEAK_TIP - cornerZ[corner]) * TEXELS_PER_CUBE, BODY_TEXELS);
+    }
+
+    /**
+     * Row of the texture for a corner, in texels.
+     *
+     * @param level whether this is the top or underside, rather than a side
+     */
+    double textureV(int part, boolean level, boolean underside, int corner) {
+        if (part == WING_PART) {
+            return inset((WING_FRONT - cornerZ[corner]) * TEXELS_PER_CUBE, WING_CHORD_TEXELS);
+        }
+        double across = level ? cornerX[corner] : cornerY[corner];
+        return inset((BODY_HALF_WIDTH - across) * TEXELS_PER_CUBE, BODY_HALF_WIDTH * 2 * TEXELS_PER_CUBE)
+            + (!level ? BODY_SIDE_V : underside ? BODY_BOTTOM_V : BODY_TOP_V);
+    }
+
+    static double inset(double texel, double size) {
         return Math.max(INSET, Math.min(texel, size - INSET));
     }
 }

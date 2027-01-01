@@ -63,10 +63,8 @@ class RouteFinder {
         List<Route> existing) {
         pending = executor.submit(() -> {
             long startTime = System.nanoTime();
-            HeightMap map = scanner.scan(level, eyeX, eyeZ, executor::isShutdown);
-            if (map == null) {
-                return null;
-            }
+            HeightMap map = scanner.scan(level, eyeX, eyeZ);
+            long readTime = System.nanoTime();
             RoutePlanner planner = new RoutePlanner(map, eyeX, eyeY, eyeZ, new Random());
             List<Plan> plans = new ArrayList<>();
             List<Route> taken = new ArrayList<>(existing);
@@ -78,12 +76,14 @@ class RouteFinder {
                 }
             }
             DistantBirds.LOG.info(
-                "Found {} of {} routes near x={}, z={} in {} ms.",
+                "Found {} of {} routes near x={}, z={}. Read {} terrain sections in {} ms, and planned in {} ms.",
                 plans.size(),
                 wanted.size(),
                 (int) eyeX,
                 (int) eyeZ,
-                (System.nanoTime() - startTime) / 1000000);
+                scanner.lastReadCount(),
+                (readTime - startTime) / 1000000,
+                (System.nanoTime() - readTime) / 1000000);
             return new Result(map, plans);
         });
     }
@@ -104,11 +104,11 @@ class RouteFinder {
     }
 
     /**
-     * Stops the thread. Distant Horizons drops waiting reads when it leaves a world, so without the interrupt the
-     * thread
+     * Stops the threads. Distant Horizons drops waiting reads when it leaves a world, so without the interrupts they
      * could wait forever.
      */
     void close() {
         executor.shutdownNow();
+        scanner.close();
     }
 }
