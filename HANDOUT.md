@@ -13,12 +13,16 @@ For a fresh Claude Code session in the new mod folder. Follow the `CLAUDE.md` in
 3. *Distant birds too bright with shaders on.* They are now darkened to fit the pack (trap 10). Compare a flock with the terrain at noon, dusk and night, and in rain. `/distantbirds` rereads the brightness from the config file.
 4. *Slow terrain searches.* **Recheck on the Main PC:** on the laptop they were still slow (2026-12-31), but it is a slower computer. They took 5-25 s before, and 59 s at worst, because `TerrainScanner` asked DH for 441 sections one at a time. It now asks for 4 at once, and checks unfinished sections less often (after 30 s, then 60 s, then every 120 s). Compare the log lines "Found ... routes", which give the reading and planning times separately, after joining and while flying fast. The laptop log shows why it was slow: reads mostly wait in line behind DH's own work. While DH was busy, 2-5 sections took 5-8 s, and 84 took 250 s. When it was calm, 53 took 1.3 s. If the Main PC is slow too, raise `READERS`: each round of reads waits in line once, so more at once means fewer rounds.
 5. *Raptors:* golden eagle, bald eagle and red-tailed hawk. `/distantbirds 60 golden_eagle` (or `bald_eagle`, `red_tailed_hawk`) shows three up close, and `/distantbirds swap golden_eagle` tests the change between versions. Plain `/distantbirds` should list "Raptors over a summit" near hills. Check the lean, the gliding, and the look with shaders on and off.
+6. *Night and rain.* `/time set 12000`, wait for sunset, and look away now and then: birds should leave without vanishing in plain view. `/time set 23000`: they should return soon after sunrise. `/toggledownfall`: fewer geese and no raptors, and the rest return afterwards.
+7. *Biomes.* `/distantbirds biome` in a few biomes, then see whether the flocks that appear fit. Deserts should have raptors but no geese, and snow geese should stay out of snow. Best tested with BoP and RWG2 installed.
+8. *Config.* In `config/distantbirds.cfg`, change `density`, `size` and the `species` switches, then run `/distantbirds`. Everything should apply without a restart.
+9. *Gulls.* `/distantbirds 60 gull` shows nine up close, and `/distantbirds swap gull` tests the change between versions. Then run `/distantbirds` by a coast: groups of 5-9 should loop over the water.
 
 To test the first two: run `/distantbirds swap`, watch the flock from the ground, then fly 200 blocks or more above it and come back down. Try it with shaders on and off. Birds should never blink out. Close to the edge a bird may look blocky for a moment, because both versions are drawn while one fades into the other.
 
 **Next, in this order:**
 1. Take a Spark profile (the user put this off on 2026-12-31). Performance hasn't been measured.
-2. Milestone 4.
+2. The starling murmuration, the rest of Milestone 5. Measure it with Spark before settling on a bird count.
 
 **Known problems**
 - With the shader pack already on, joining a world can crash inside NVIDIA's driver (`nvoglv64.dll`). The cause is unknown. Workaround: join with shaders off, then turn them on.
@@ -42,7 +46,7 @@ The birds are scenery, not entities. They have no server side, packets, save dat
 
 ### Settled since
 - Name `Distant Birds`, mod ID `distantbirds`, package `com.xyrth.distantbirds`, author Xyrth.
-- The numbers in section 3 started as the mockup's defaults. The configurable ones come with Milestone 4.
+- The numbers in section 3 started as the mockup's defaults. Flock density, bird size and species are in the config.
 
 ## 2. References (Main PC paths)
 
@@ -64,8 +68,8 @@ The mockup is the visual reference. Its script holds the bird shapes and colors 
 
 | Setting | Default |
 |---|---|
-| Bird size | Real wingspan at every distance |
-| Groups in the sky | 6 |
+| Bird size | Real wingspan at every distance, times `size` from the config |
+| Groups in the sky | Up to 10: 3 of each goose, 2 of raptors and 2 of gulls, times `density` from the config |
 | Wingbeats per second | 1.5 |
 | Wing poses per beat | 6 |
 | Headings | 16 (every 22.5 degrees) |
@@ -198,7 +202,31 @@ Three snow goose and three brown goose flocks of 7-13 birds fly around the playe
 
 **4. Conditions and config.** Time of day, rain, biomes, density, size and a switch per species.
 
+Done, not yet tested in game: night and rain (`Conditions`). No birds from sunset (tick 12786) to sunrise (23215). In rain, one flock of each goose and no raptors. Birds still leave and return out of sight, but once it's dark they may also vanish from 100 blocks away. Test loops ignore these rules.
+
+Done, not yet tested in game: biomes (`BirdBiomes`). It goes by Forge's `BiomeDictionary` tags, so Biomes O' Plenty (BoP), RWG2 and other mods work without a list, with a few exceptions by name. `TerrainScanner` keeps the birds of each cell, also far outside the loaded chunks, and `RoutePlanner` uses them. Geese need about 70% of the path they first plan to be where they live (the smoothed loop can have less, 55% at worst in tests). Raptors live at their summit. `/distantbirds biome` tells which birds live where the player stands. An unknown biome allows every bird.
+
+| Bird | Where (tags) | Not in |
+|---|---|---|
+| Snow geese | `PLAINS`, `SWAMP`, `RIVER`, or `COLD` with `WASTELAND` | `SNOWY` (white on white), `HOT`, `DRY` with `SANDY`, `DENSE` |
+| Brown geese | `PLAINS`, `SWAMP`, `RIVER`, `FOREST`, `HILLS`, `COLD` | `HOT`, `JUNGLE`, `SANDY` |
+| Golden eagles | Summits in `MOUNTAIN`, `HILLS`, `COLD`, `DRY` | `JUNGLE`, `SWAMP` |
+| Bald eagles | Summits in `CONIFEROUS`, `RIVER`, `WATER`, or `FOREST` with `COLD` or `WET` | `HOT`, `DRY` |
+| Red-tailed hawks | Summits in `PLAINS`, `SAVANNA`, `SANDY`, `FOREST` | `SNOWY`, `JUNGLE` |
+| Gulls | `OCEAN`, `BEACH` | `SNOWY` (white on white) |
+
+- No birds: `NETHER`, `END`, `MUSHROOM`, or `SPOOKY` with `DEAD` or `MAGICAL`. `OCEAN` and `JUNGLE` have no birds but gulls, and gulls need `OCEAN` or `BEACH`. So inland jungle and frozen ocean stay empty.
+- Trap: Forge stores the `WATER` tag as `OCEAN` and `RIVER`. BoP's marshes and lakes have it, so `OCEAN` only counts without `RIVER`.
+- RWG2 (2.0.6) has only 30 biomes of its own, such as `Cold Plains` and `Hot Desert`, and adds BoP's. Its mountains are terrain shapes, not biomes, so summits must keep coming from the height map.
+- Exceptions by name: BoP's `Land of Lakes` has no tags, its `Coral Reef` and `Kelp Forest` look like lakes, and its `Crag` is `SPOOKY` but has golden eagles.
+
+Done, not yet tested in game: config (`Config`). `density` (0-2) multiplies the flock limits in `Conditions`, but leaves at least one flock of each kind that would be flying. `size` (0.5-3) multiplies the real wingspans, and flocks then also start and end that much farther away. `species` has a switch for each `BirdModel`, so a new bird gets one by itself. `/distantbirds` reads the file again. `size` replaced the temporary test wingspan. In tests on hilly terrain, density 2 found room for 104 of 160 routes, and geese stayed 4.7 blocks above the ground at size 3 (13.8 at size 1). There is no in-game settings screen.
+
 **5. Gulls and the murmuration.** Measure the murmuration with Spark before settling on a bird count.
+
+Done, not yet tested in game: gulls (`Gulls`, `GullMesh`, `Habitat.SEA`). Groups of 5-9 circle over the sea or a beach, preferably within 80 blocks of land. Each gull flies its own loops around a slowly drifting center, in its own height layer. They share the raptors' circle size and texture layout. In rain there is one group instead of two. `BirdModel.Kind` replaced the `raptor` flag. The texture comes from `GullTextures.java`, and `gulls-preview.png` shows the result, both in `ClaudeReferences\DistantBirds-Mockups`.
+
+Still to do: the murmuration.
 
 **Later, if wanted:** seasonal migration tied to the user's Seasonal Changes mod, and nearby birds, which would need our own renderer.
 

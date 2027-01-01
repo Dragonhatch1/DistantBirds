@@ -23,10 +23,13 @@ class RouteFinder {
 
         final Habitat habitat;
         final Route route;
+        /** Set of birds that could fly it, from {@link BirdBiomes}. */
+        final int birds;
 
-        Plan(Habitat habitat, Route route) {
+        Plan(Habitat habitat, Route route, int birds) {
             this.habitat = habitat;
             this.route = route;
+            this.birds = birds;
         }
     }
 
@@ -34,10 +37,13 @@ class RouteFinder {
 
         final HeightMap map;
         final List<Plan> plans;
+        /** What the search was for, with one entry for each route. */
+        final List<Habitat> wanted;
 
-        Result(HeightMap map, List<Plan> plans) {
+        Result(HeightMap map, List<Plan> plans, List<Habitat> wanted) {
             this.map = map;
             this.plans = plans;
+            this.wanted = wanted;
         }
     }
 
@@ -48,8 +54,12 @@ class RouteFinder {
         return thread;
     });
     /** Only used on the route finder's thread. */
-    private final TerrainScanner scanner = new TerrainScanner();
+    private final TerrainScanner scanner;
     private Future<Result> pending;
+
+    RouteFinder(BirdBiomes biomes) {
+        scanner = new TerrainScanner(biomes);
+    }
 
     boolean isBusy() {
         return pending != null;
@@ -69,9 +79,12 @@ class RouteFinder {
             List<Plan> plans = new ArrayList<>();
             List<Route> taken = new ArrayList<>(existing);
             for (Habitat habitat : wanted) {
-                Route route = planner.plan(habitat, taken);
+                int birds = BirdBiomes.birdsOf(habitat);
+                Route route = planner.plan(habitat, birds, taken);
                 if (route != null) {
-                    plans.add(new Plan(habitat, route));
+                    // The flock itself has to live at a summit. Geese were checked along the whole route.
+                    int living = habitat == Habitat.PEAK ? birds & map.birdsAt(route.centerX, route.centerZ) : birds;
+                    plans.add(new Plan(habitat, route, living));
                     taken.add(route);
                 }
             }
@@ -84,7 +97,7 @@ class RouteFinder {
                 scanner.lastReadCount(),
                 (readTime - startTime) / 1000000,
                 (System.nanoTime() - readTime) / 1000000);
-            return new Result(map, plans);
+            return new Result(map, plans, wanted);
         });
     }
 

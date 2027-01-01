@@ -30,6 +30,7 @@ import com.xyrth.distantbirds.DistantBirds;
 import com.xyrth.distantbirds.client.BirdLayer;
 import com.xyrth.distantbirds.client.BirdMesh;
 import com.xyrth.distantbirds.client.BirdModel;
+import com.xyrth.distantbirds.client.GullMesh;
 import com.xyrth.distantbirds.client.RaptorMesh;
 import com.xyrth.distantbirds.flight.Habitat;
 import com.xyrth.distantbirds.flight.HeightMap;
@@ -40,15 +41,14 @@ import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
 
 /**
- * Keeps birds flying around the player: snow geese low through the valleys, brown geese high along the skyline, and
- * raptors circling summits. Distant Horizons draws them as boxes beyond the vanilla terrain, because only it can hide
+ * Keeps birds flying around the player: snow geese low through the valleys, brown geese high along the skyline,
+ * raptors circling summits, and gulls over the sea. Distant Horizons draws them as boxes beyond the vanilla terrain,
+ * because only it can hide
  * birds behind its mountains. Near the vanilla terrain, which would cover those boxes, we draw textured models instead.
  * Everything here runs on the client thread, except for finding routes.
  */
 public class FlockManager implements BirdLayer.Drawer {
 
-    private static final int FLOCKS_PER_GOOSE = 3;
-    private static final int RAPTOR_GROUPS = 2;
     private static final BirdModel[] RAPTORS = { BirdModel.GOLDEN_EAGLE, BirdModel.BALD_EAGLE,
         BirdModel.RED_TAILED_HAWK };
     private static final int SMALLEST_FLOCK = 7;
@@ -64,8 +64,13 @@ public class FlockManager implements BirdLayer.Drawer {
     private static final double RETIRE_DISTANCE = 420;
     private static final int TICKS_BETWEEN_CHECKS = 10;
     private static final int TICKS_BETWEEN_SEARCHES = 60;
-    /** Longer, because flat land has no summits, and looking for one again and again would be a waste. */
-    private static final int TICKS_BETWEEN_SUMMIT_SEARCHES = 600;
+    /**
+     * How long to wait after a search that found too little. Deserts have no geese and flat land has no summits or sea,
+     * so
+     * looking again and again would be a waste.
+     */
+    private static final int TICKS_AFTER_NO_GEESE = 200;
+    private static final int TICKS_AFTER_NO_CIRCLE = 600;
     /** Places along a route to try when looking for somewhere out of sight to start. */
     private static final int START_CHOICES = 12;
 
@@ -92,7 +97,8 @@ public class FlockManager implements BirdLayer.Drawer {
     /** Whether a test loop has replaced the normal flocks. */
     private boolean testing;
     private long nextSearch;
-    private long nextSummitSearch;
+    /** When to look for each habitat again, by ordinal. */
+    private final long[] nextSearches = new long[Habitat.values().length];
     // The player's position at the last check, and their smoothed speed in blocks per second.
     private double lastX;
     private double lastZ;
@@ -106,6 +112,7 @@ public class FlockManager implements BirdLayer.Drawer {
     private double fadeStart;
 
     // These belong to one level, so they must not outlive the world.
+    private BirdBiomes biomes;
     private RouteFinder finder;
     /** The terrain around the last place we searched from. Null until the first search is done. */
     private HeightMap map;
@@ -114,6 +121,7 @@ public class FlockManager implements BirdLayer.Drawer {
 
     private final BirdMesh gooseMesh = new BirdMesh();
     private final BirdMesh raptorMesh = new RaptorMesh();
+    private final BirdMesh gullMesh = new GullMesh();
     private BirdLayer layer;
 
     /** Counts our own ticks: the world time jumps whenever the server corrects it. */
@@ -166,6 +174,7 @@ public class FlockManager implements BirdLayer.Drawer {
                 finder.close();
                 finder = null;
             }
+            biomes = null;
             testing = false;
             announce = false;
         }
@@ -225,6 +234,7 @@ public class FlockManager implements BirdLayer.Drawer {
             if (result != null) {
                 map = result.map;
                 waiting.addAll(result.plans);
+                postponeMissing(result);
                 if (announce) {
                     announce = false;
                     announce(viewer, result.plans);
@@ -232,22 +242,54 @@ public class FlockManager implements BirdLayer.Drawer {
             }
         }
 
-        Sightline sightline = new Sightline(viewer, map);
+        Conditions conditions = new Conditions(viewer.worldObj);
+        Sightline sightline = new Sightline(viewer, map, conditions.isDark());
+        int[] flying = new int[Habitat.values().length];
         Iterator<Flock> iterator = flocks.iterator();
         while (iterator.hasNext()) {
             Flock flock = iterator.next();
             flock.move(ticks);
-            if (isLeftBehind(flock.route) && !sightline.canSee(flock)) {
+            Habitat habitat = BirdBiomes.habitatOf(flock.model);
+            boolean unwanted = isLeftBehind(flock.route) || !Config.isEnabled(flock.model)
+                || flying[habitat.ordinal()] >= conditions.limit(habitat);
+            if (unwanted && !sightline.canSee(flock)) {
                 flock.detach(register);
                 iterator.remove();
+            } else {
+                flying[habitat.ordinal()]++;
             }
         }
-        waiting.removeIf(plan -> isLeftBehind(plan.route));
-        if (!waiting.isEmpty()) {
-            waiting.removeIf(plan -> startFlock(plan, sightline));
+        // The config may have changed since these were planned.
+        waiting.removeIf(
+            plan -> isLeftBehind(plan.route) || conditions.limit(plan.habitat) == 0
+                || (plan.birds & BirdBiomes.birdsOf(plan.habitat)) == 0);
+        if (conditions.isNight()) {
+            // In the morning, birds should turn up as quietly as they left.
             startInView = false;
         }
-        findRoutes(viewer);
+        if (!waiting.isEmpty()) {
+            waiting.removeIf(plan -> {
+                int habitat = plan.habitat.ordinal();
+                if (flying[habitat] >= conditions.limit(plan.habitat) || !startFlock(plan, sightline)) {
+                    return false;
+                }
+                flying[habitat]++;
+                return true;
+            });
+            startInView = false;
+        }
+        findRoutes(viewer, conditions);
+    }
+
+    private void postponeMissing(RouteFinder.Result result) {
+        List<Habitat> missing = new ArrayList<>(result.wanted);
+        for (RouteFinder.Plan plan : result.plans) {
+            missing.remove(plan.habitat);
+        }
+        for (Habitat habitat : missing) {
+            nextSearches[habitat.ordinal()] = ticks
+                + (habitat == Habitat.PEAK || habitat == Habitat.SEA ? TICKS_AFTER_NO_CIRCLE : TICKS_AFTER_NO_GEESE);
+        }
     }
 
     private void lookAhead(EntityLivingBase viewer) {
@@ -276,7 +318,7 @@ public class FlockManager implements BirdLayer.Drawer {
 
     /** Returns false if every place it could start is in view. */
     private boolean startFlock(RouteFinder.Plan plan, Sightline sightline) {
-        BirdModel model = pickModel(plan.habitat);
+        BirdModel model = pickModel(plan);
         int size = pickSize(model);
         double first = random.nextDouble();
         for (int i = 0; i < START_CHOICES; i++) {
@@ -290,38 +332,56 @@ public class FlockManager implements BirdLayer.Drawer {
         return false;
     }
 
-    private BirdModel pickModel(Habitat habitat) {
-        if (habitat != Habitat.PEAK) {
-            return habitat == Habitat.VALLEY ? BirdModel.SNOW_GOOSE : BirdModel.GOOSE;
+    private BirdModel pickModel(RouteFinder.Plan plan) {
+        if (plan.habitat == Habitat.SEA) {
+            return BirdModel.GULL;
+        }
+        if (plan.habitat != Habitat.PEAK) {
+            return plan.habitat == Habitat.VALLEY ? BirdModel.SNOW_GOOSE : BirdModel.GOOSE;
+        }
+        List<BirdModel> living = new ArrayList<>();
+        for (BirdModel model : RAPTORS) {
+            if ((plan.birds & BirdBiomes.bit(model)) != 0 && Config.isEnabled(model)) {
+                living.add(model);
+            }
         }
         // Prefer one that isn't flying yet.
-        List<BirdModel> choices = new ArrayList<>(Arrays.asList(RAPTORS));
+        List<BirdModel> choices = new ArrayList<>(living);
         for (Flock flock : flocks) {
             choices.remove(flock.model);
         }
-        return choices.isEmpty() ? RAPTORS[random.nextInt(RAPTORS.length)]
-            : choices.get(random.nextInt(choices.size()));
+        List<BirdModel> best = choices.isEmpty() ? living : choices;
+        return best.get(random.nextInt(best.size()));
     }
 
     private int pickSize(BirdModel model) {
-        return model.raptor ? 1 + random.nextInt(Raptors.LARGEST_GROUP)
-            : SMALLEST_FLOCK + random.nextInt(LARGEST_FLOCK - SMALLEST_FLOCK + 1);
+        switch (model.kind) {
+            case RAPTOR:
+                return between(1, Raptors.LARGEST_GROUP);
+            case GULL:
+                return between(Gulls.SMALLEST_GROUP, Gulls.LARGEST_GROUP);
+            default:
+                return between(SMALLEST_FLOCK, LARGEST_FLOCK);
+        }
+    }
+
+    private int between(int smallest, int largest) {
+        return smallest + random.nextInt(largest - smallest + 1);
     }
 
     private Flock createFlock(BirdModel model, int size, Route route, double start) {
-        return model.raptor ? new Raptors(model, wingspanOf(model), size, route, start, ticks)
-            : new Flock(model, wingspanOf(model), size, route, start, ticks);
-    }
-
-    private static Habitat habitatOf(BirdModel model) {
-        if (model.raptor) {
-            return Habitat.PEAK;
+        switch (model.kind) {
+            case RAPTOR:
+                return new Raptors(model, wingspanOf(model), size, route, start, ticks);
+            case GULL:
+                return new Gulls(model, wingspanOf(model), size, route, start, ticks);
+            default:
+                return new Flock(model, wingspanOf(model), size, route, start, ticks);
         }
-        return model == BirdModel.SNOW_GOOSE ? Habitat.VALLEY : Habitat.SKYLINE;
     }
 
     /** Starts looking for the routes that are missing, if any. */
-    private void findRoutes(EntityLivingBase viewer) {
+    private void findRoutes(EntityLivingBase viewer, Conditions conditions) {
         if (level == null || ticks < nextSearch || finder != null && finder.isBusy()) {
             return;
         }
@@ -329,41 +389,58 @@ public class FlockManager implements BirdLayer.Drawer {
         List<Route> existing = new ArrayList<>();
         for (Flock flock : flocks) {
             existing.add(flock.route);
-            counts[habitatOf(flock.model).ordinal()]++;
+            counts[BirdBiomes.habitatOf(flock.model)
+                .ordinal()]++;
         }
         for (RouteFinder.Plan plan : waiting) {
             existing.add(plan.route);
             counts[plan.habitat.ordinal()]++;
         }
         List<Habitat> wanted = new ArrayList<>();
-        // Summits first, because geese have more places to choose from.
-        if (ticks >= nextSummitSearch) {
-            for (int i = counts[Habitat.PEAK.ordinal()]; i < RAPTOR_GROUPS; i++) {
-                wanted.add(Habitat.PEAK);
-                nextSummitSearch = ticks + TICKS_BETWEEN_SUMMIT_SEARCHES;
-            }
-        }
-        for (int i = 0; i < FLOCKS_PER_GOOSE; i++) {
-            if (i >= counts[Habitat.VALLEY.ordinal()]) {
-                wanted.add(Habitat.VALLEY);
-            }
-            if (i >= counts[Habitat.SKYLINE.ordinal()]) {
-                wanted.add(Habitat.SKYLINE);
-            }
-        }
+        // Circles first, because geese have more places to choose from.
+        addMissing(wanted, Habitat.PEAK, counts, conditions);
+        addMissing(wanted, Habitat.SEA, counts, conditions);
+        addMissing(wanted, Habitat.VALLEY, counts, conditions);
+        addMissing(wanted, Habitat.SKYLINE, counts, conditions);
         if (wanted.isEmpty()) {
             return;
         }
         if (finder == null) {
-            finder = new RouteFinder();
+            finder = new RouteFinder(biomes());
         }
         nextSearch = ticks + TICKS_BETWEEN_SEARCHES;
         finder.start(level, aheadX, viewer.posY + viewer.getEyeHeight(), aheadZ, wanted, existing);
     }
 
+    private void addMissing(List<Habitat> wanted, Habitat habitat, int[] counts, Conditions conditions) {
+        if (ticks < nextSearches[habitat.ordinal()]) {
+            return;
+        }
+        for (int i = counts[habitat.ordinal()]; i < conditions.limit(habitat); i++) {
+            wanted.add(habitat);
+        }
+    }
+
+    private BirdBiomes biomes() {
+        if (biomes == null) {
+            biomes = new BirdBiomes();
+        }
+        return biomes;
+    }
+
+    /** Tells which birds live where the player is. */
+    String describeBiome() {
+        EntityLivingBase viewer = Minecraft.getMinecraft().thePlayer;
+        return biomes().describe(
+            viewer.worldObj
+                .getBiomeGenForCoords(MathHelper.floor_double(viewer.posX), MathHelper.floor_double(viewer.posZ)));
+    }
+
     private static void announce(EntityLivingBase viewer, List<RouteFinder.Plan> plans) {
         if (plans.isEmpty()) {
-            say("Distant Horizons hasn't loaded enough terrain for routes yet. Birds will appear once it has.");
+            say(
+                "No routes yet. Either Distant Horizons hasn't loaded enough terrain, or no birds live around here. "
+                    + "Birds will appear once there is a route.");
         }
         for (RouteFinder.Plan plan : plans) {
             double dx = plan.route.centerX - viewer.posX;
@@ -386,6 +463,8 @@ public class FlockManager implements BirdLayer.Drawer {
                 return "Snow geese in a valley";
             case PEAK:
                 return "Raptors over a summit";
+            case SEA:
+                return "Gulls over the sea";
             default:
                 return "Brown geese on the skyline";
         }
@@ -396,7 +475,7 @@ public class FlockManager implements BirdLayer.Drawer {
     }
 
     private static double wingspanOf(BirdModel model) {
-        return Config.testWingspan > 0 ? Config.testWingspan : model.wingspan;
+        return model.wingspan * Config.size;
     }
 
     /** Works out where the birds are and which version of each to show. Returns false if there are none. */
@@ -478,7 +557,7 @@ public class FlockManager implements BirdLayer.Drawer {
         Minecraft.getMinecraft()
             .getTextureManager()
             .bindTexture(flock.model.texture);
-        BirdMesh mesh = flock.model.raptor ? raptorMesh : gooseMesh;
+        BirdMesh mesh = meshOf(flock.model);
         Tessellator tessellator = Tessellator.instance;
         tessellator.startDrawingQuads();
         for (Bird bird : flock.birds) {
@@ -497,6 +576,17 @@ public class FlockManager implements BirdLayer.Drawer {
         tessellator.draw();
     }
 
+    private BirdMesh meshOf(BirdModel model) {
+        switch (model.kind) {
+            case RAPTOR:
+                return raptorMesh;
+            case GULL:
+                return gullMesh;
+            default:
+                return gooseMesh;
+        }
+    }
+
     private void detachAll() {
         for (Flock flock : flocks) {
             flock.detach(register);
@@ -510,7 +600,7 @@ public class FlockManager implements BirdLayer.Drawer {
         waiting.clear();
         startInView = true;
         nextSearch = 0;
-        nextSummitSearch = 0;
+        Arrays.fill(nextSearches, 0);
     }
 
     /** Replaces every flock with new ones around the player. Returns what happened. */
@@ -525,6 +615,14 @@ public class FlockManager implements BirdLayer.Drawer {
         }
         failed = false;
         testing = false;
+        announce = false;
+        Conditions conditions = new Conditions(Minecraft.getMinecraft().theWorld);
+        if (conditions.isNight()) {
+            return "Birds rest at night. They will be back after sunrise.";
+        }
+        if (!conditions.allowsBirds()) {
+            return "The config file leaves no birds to show in this weather. Check the density and the species.";
+        }
         announce = true;
         return "Looking for routes in the terrain around you...";
     }
@@ -539,7 +637,8 @@ public class FlockManager implements BirdLayer.Drawer {
         double yaw = Math.toRadians(mc.thePlayer.rotationYaw);
         double aheadX = -Math.sin(yaw);
         double aheadZ = Math.cos(yaw);
-        double radius = model.raptor ? RoutePlanner.CIRCLE_RADIUS : TEST_LOOP_RADIUS;
+        boolean goose = model.kind == BirdModel.Kind.GOOSE;
+        double radius = goose ? TEST_LOOP_RADIUS : RoutePlanner.CIRCLE_RADIUS;
         double toCenter = distance + radius;
         if (distance == AT_SWAP) {
             toCenter = vanillaEdge() + Bird.LEAVING_MARGIN;
@@ -551,7 +650,8 @@ public class FlockManager implements BirdLayer.Drawer {
             radius);
         // Start at the point nearest to the player.
         double start = Math.atan2(-aheadZ, -aheadX) * radius;
-        int size = model.raptor ? Raptors.LARGEST_GROUP : TEST_FLOCK_SIZE;
+        // Raptors limit this to their largest group.
+        int size = TEST_FLOCK_SIZE;
         flocks.add(createFlock(model, size, route, start));
         return "One test flock is circling at y=" + Config.testHeight + ". Use /distantbirds for normal flocks.";
     }

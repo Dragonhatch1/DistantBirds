@@ -116,6 +116,23 @@ class Bird {
         return boxes.get(pose, heading, light > 0 ? ShaderLight.shade(light, viewedFrom) : 1);
     }
 
+    /**
+     * Flaps at the start of each cycle, and glides for the rest.
+     *
+     * @param cycle seconds since the cycle started
+     * @param burst seconds of flapping, which should be a whole number of wingbeats
+     */
+    void flapInBursts(double cycle, double burst, double beatsPerSecond) {
+        if (cycle < burst) {
+            // Starts and ends gently.
+            flapping = Math.min(Math.sin(Math.PI * cycle / burst) * 1.6, 1);
+            beat = cycle * beatsPerSecond % 1;
+        } else {
+            flapping = 0;
+            beat = 0;
+        }
+    }
+
     /** Removes the distant version. Distant Horizons frees its buffers once nothing refers to it. */
     void detach(IDhApiCustomRenderRegister register) {
         if (register != null && group != null) {

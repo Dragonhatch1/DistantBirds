@@ -43,14 +43,7 @@ class Raptors extends Flock {
             bird.yaw = spot.yaw;
 
             double cycle = (seconds + i * 4.3) % (GLIDE_SECONDS[i] + BURST_SECONDS);
-            if (cycle < BURST_SECONDS) {
-                // Starts and ends gently.
-                bird.flapping = Math.min(Math.sin(Math.PI * cycle / BURST_SECONDS) * 1.6, 1);
-                bird.beat = cycle * WINGBEATS_PER_SECOND % 1;
-            } else {
-                bird.flapping = 0;
-                bird.beat = 0;
-            }
+            bird.flapInBursts(cycle, BURST_SECONDS, WINGBEATS_PER_SECOND);
         }
     }
 }

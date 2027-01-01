@@ -10,7 +10,8 @@ import com.xyrth.distantbirds.Config;
 import com.xyrth.distantbirds.client.BirdModel;
 
 /**
- * Client command that finds new flocks around the player. For testing, it can instead start one flock on a simple loop:
+ * Client command that finds new flocks around the player. "biome" tells which birds live here. For testing, it can
+ * instead start one flock on a simple loop:
  * at a given distance, or where it keeps crossing between the close and distant versions.
  * Any bird can fly the loop, for example "/distantbirds 60 bald_eagle".
  */
@@ -29,7 +30,7 @@ public class BirdCommand extends CommandBase {
 
     @Override
     public String getCommandUsage(ICommandSender sender) {
-        return "/distantbirds [blocks | swap] [bird]";
+        return "/distantbirds [biome | blocks [bird] | swap [bird]]";
     }
 
     @Override
@@ -48,6 +49,8 @@ public class BirdCommand extends CommandBase {
         String result;
         if (args.length == 0) {
             result = manager.findNewFlocks();
+        } else if ("biome".equals(args[0])) {
+            result = manager.describeBiome();
         } else {
             BirdModel model = args.length > 1 ? findModel(args[1]) : BirdModel.GOOSE;
             int distance = "swap".equals(args[0]) ? FlockManager.AT_SWAP : parseIntBounded(sender, args[0], 0, 8192);

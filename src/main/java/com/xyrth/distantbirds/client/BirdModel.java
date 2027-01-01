@@ -14,6 +14,15 @@ import com.xyrth.distantbirds.DistantBirds;
  */
 public class BirdModel {
 
+    /** What kind of bird it is, which decides how it holds and moves its wings. */
+    public enum Kind {
+        GOOSE,
+        /** Glides with its wings in a shallow V, and flaps only now and then. */
+        RAPTOR,
+        /** Glides on arched wings, and flaps in short bursts. */
+        GULL
+    }
+
     /** One colored cube. Positions are in cubes, relative to the middle of the bird. */
     public static class Cube {
 
@@ -35,6 +44,8 @@ public class BirdModel {
      * come before the birds, which use it.
      */
     private static final double RAPTOR_LEAN = Math.toRadians(16);
+    /** The same for gulls, which also circle that way. */
+    private static final double GULL_LEAN = Math.toRadians(12);
 
     public static final BirdModel GOOSE = goose();
     public static final BirdModel SNOW_GOOSE = snowGoose();
@@ -66,10 +77,12 @@ public class BirdModel {
         new int[] { 0x6F5239, 0x7D6147, 0x8D7358 },
         0x3A2C22);
 
+    public static final BirdModel GULL = gull();
+
     /** Back edge of the wings. Cubes behind it belong to the tail, which doesn't flap. */
     private static final int WING_BACK = -1;
 
-    public static final BirdModel[] ALL = { GOOSE, SNOW_GOOSE, GOLDEN_EAGLE, BALD_EAGLE, RED_TAILED_HAWK };
+    public static final BirdModel[] ALL = { GOOSE, SNOW_GOOSE, GOLDEN_EAGLE, BALD_EAGLE, RED_TAILED_HAWK, GULL };
 
     /** Cubes in one wing, from the body to the tip. */
     private final int wingLength;
@@ -85,15 +98,14 @@ public class BirdModel {
 
     /** Name of the texture, and of the bird in commands. */
     public final String name;
-    /** Whether it glides with its wings in a shallow V, and flaps only now and then. */
-    public final boolean raptor;
+    public final Kind kind;
     /** Lean in radians, raising the +X side. */
     final double lean;
 
-    private BirdModel(String name, int wingLength, float wingspan, boolean raptor) {
+    private BirdModel(String name, int wingLength, float wingspan, Kind kind) {
         this.name = name;
-        this.raptor = raptor;
-        this.lean = raptor ? RAPTOR_LEAN : 0;
+        this.kind = kind;
+        this.lean = kind == Kind.RAPTOR ? RAPTOR_LEAN : kind == Kind.GULL ? GULL_LEAN : 0;
         this.texture = new ResourceLocation(DistantBirds.MODID, "textures/birds/" + name + ".png");
         this.wingLength = wingLength;
         this.wingspan = wingspan;
@@ -148,7 +160,12 @@ public class BirdModel {
      * @param flapping strength of the wingbeat, from 0 for gliding to 1
      */
     double wingHeight(double distanceFromBody, double phase, double flapping) {
-        if (raptor) {
+        if (kind == Kind.GULL) {
+            // Up to the wrist, and then slightly down.
+            double glide = 0.3 * Math.min(distanceFromBody, 2.8) - 0.12 * Math.max(distanceFromBody - 2.8, 0);
+            return glide + flapping * distanceFromBody * 0.45 * Math.sin(phase - distanceFromBody * 0.25);
+        }
+        if (kind == Kind.RAPTOR) {
             double glide = 0.08 * distanceFromBody + 0.018 * distanceFromBody * distanceFromBody;
             return glide + flapping * distanceFromBody * 0.5 * Math.sin(phase - distanceFromBody * 0.2);
         }
@@ -176,7 +193,7 @@ public class BirdModel {
     }
 
     private static BirdModel goose() {
-        return new BirdModel("goose", 5, 1.7F, false)
+        return new BirdModel("goose", 5, 1.7F, Kind.GOOSE)
             .body(-3, 0xE8E4DA, 0x6B5C4A, 0x6B5C4A, 0x7A6A56, 0x7A6A56, 0x8D7D68, 0x24211F, 0x24211F, 0x24211F)
             .wing(1, 2, 1, 0x6B5C4A, 0x5B4D3E, 0x4B4036)
             .wing(3, 4, 1, 0x5B4D3E, 0x4B4036)
@@ -184,17 +201,29 @@ public class BirdModel {
     }
 
     private static BirdModel snowGoose() {
-        return new BirdModel("snow_goose", 5, 1.7F, false)
+        return new BirdModel("snow_goose", 5, 1.7F, Kind.GOOSE)
             .body(-3, 0xF4F5F3, 0xF4F5F3, 0xF4F5F3, 0xF4F5F3, 0xF4F5F3, 0xF4F5F3, 0xF4F5F3, 0xF4F5F3, 0xD98A5A)
             .wing(1, 3, 1, 0xF4F5F3, 0xE6E9EA, 0xDFE3E5)
             .wing(4, 4, 1, 0xE6E9EA, 0x2B2B2D)
             .wing(5, 5, 0, 0x1D1D1F);
     }
 
+    private static BirdModel gull() {
+        int white = 0xF3F4F2;
+        int grey = 0xA9B3BC;
+        int black = 0x1E1F22;
+        return new BirdModel("gull", 6, 1.4F, Kind.GULL).body(-3, white, white, grey, grey, white, white, 0xE8B53A)
+            .wing(1, 1, 0, grey, white)
+            .wing(2, 4, 1, grey, white)
+            .wing(5, 5, 0, grey, black)
+            .wing(6, 6, -1, black);
+    }
+
     /** All raptors share one shape. The colors of the tail and wings run from front to back. */
     private static BirdModel raptor(String name, float wingspan, int body, int head, int beak, int[] tail, int[] wing,
         int tip) {
-        return new BirdModel(name, 6, wingspan, true).body(-4, tail[1], tail[0], body, body, body, body, head, beak)
+        return new BirdModel(name, 6, wingspan, Kind.RAPTOR)
+            .body(-4, tail[1], tail[0], body, body, body, body, head, beak)
             .wing(1, 1, -3, tail)
             .wing(1, 4, 1, wing)
             .wing(5, 5, 1, wing[0], wing[1], tip)

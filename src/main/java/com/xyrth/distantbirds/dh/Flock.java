@@ -14,7 +14,7 @@ class Flock {
     /** How far birds drift from their place in the V, in wingspans. */
     private static final double DRIFT = 0.12;
     /** Steps by this fraction spread any number of birds evenly over the wingbeat. */
-    private static final double GOLDEN_RATIO = 0.618034;
+    static final double GOLDEN_RATIO = 0.618034;
 
     final BirdModel model;
     /** In blocks. The same at every distance, so that birds shrink and grow naturally as the player moves. */

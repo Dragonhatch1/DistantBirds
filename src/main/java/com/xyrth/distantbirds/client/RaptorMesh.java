@@ -42,10 +42,7 @@ public class RaptorMesh extends BirdMesh {
 
     @Override
     void drawParts(BirdModel model, double phase, double flapping) {
-        for (int i = 0; i < BODY.length; i += 2) {
-            drawSection(BODY[i], BODY[i + 1], BODY_PART);
-        }
-        drawSection(TAIL[0], TAIL[1], TAIL_PART);
+        drawBody(BODY, TAIL);
         for (int side = -1; side <= 1; side += 2) {
             for (int i = 0; i < WING.length - 1; i++) {
                 drawWing(model, side, WING[i], WING[i + 1], phase, flapping);
@@ -54,6 +51,14 @@ public class RaptorMesh extends BirdMesh {
                 drawWing(model, side, FEATHERS[i], FEATHERS[i + 1], phase, flapping);
             }
         }
+    }
+
+    /** @param sections pairs of cross-sections */
+    void drawBody(double[][] sections, double[][] tail) {
+        for (int i = 0; i < sections.length; i += 2) {
+            drawSection(sections[i], sections[i + 1], BODY_PART);
+        }
+        drawSection(tail[0], tail[1], TAIL_PART);
     }
 
     private void drawSection(double[] back, double[] front, int part) {
@@ -66,7 +71,7 @@ public class RaptorMesh extends BirdMesh {
         drawBlock(part);
     }
 
-    private void drawWing(BirdModel model, int side, double[] inner, double[] outer, double phase, double flapping) {
+    void drawWing(BirdModel model, int side, double[] inner, double[] outer, double phase, double flapping) {
         for (int corner = 0; corner < 8; corner++) {
             setWingCorner(model, corner, side, (corner & 1) == 0 ? inner : outer, phase, flapping);
         }

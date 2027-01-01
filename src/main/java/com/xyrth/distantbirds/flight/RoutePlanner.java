@@ -7,7 +7,8 @@ import java.util.Random;
 
 /**
  * Finds loops that follow the terrain. It walks along the valley or ridge from many starting points, scores the paths,
- * and turns the best one into a long, narrow loop. Raptors get a circle around a summit instead. Slow, so don't use it
+ * and turns the best one into a long, narrow loop. Raptors get a circle around a summit instead, and gulls one over the
+ * sea. Slow, so don't use it
  * on the client thread.
  */
 public class RoutePlanner {
@@ -42,18 +43,26 @@ public class RoutePlanner {
     private static final int CLIMB_SMOOTHING = 4;
 
     private static final int CANDIDATES_TO_BUILD = 40;
+    /** Part of a path that must be where the birds live. They don't mind crossing a bit of something else. */
+    private static final double LEAST_AT_HOME = 0.7;
 
-    // Circles around summits
+    // Circles around summits and over the sea
     public static final double CIRCLE_RADIUS = 40;
     /** Birds may circle this much wider than the route. */
     public static final double WIDEST_CIRCLE = 1.3;
-    /** A lone raptor is hard to see much farther away than this. */
-    private static final double FARTHEST_PEAK = 300;
-    private static final double BEST_PEAK = 180;
+    /** A lone bird is hard to see much farther away than this. */
+    private static final double FARTHEST_CIRCLE = 300;
+    private static final double BEST_CIRCLE = 180;
     /** Cells around a summit that must not be higher. */
     private static final int SUMMIT_RADIUS = 4;
     /** Blocks that a summit must stand above the average of the land around it. */
     private static final double LOWEST_SUMMIT = 12;
+    /** Blocks that cliffs near a circle over the sea may stand above the water, because the birds fly above them. */
+    private static final double HIGHEST_CLIFF = 24;
+    /** How far from land still counts as near the shore. */
+    private static final double NEAR_SHORE = 80;
+    /** Blocks above the water that count as land. */
+    private static final double LAND = 3;
     /** Gap between a circle and a flock that passes it at the same height. */
     private static final double PASSING_GAP = 12;
 
@@ -76,22 +85,27 @@ public class RoutePlanner {
         this.surroundings = blur(SURROUNDINGS_RADIUS);
     }
 
-    /** Returns null if nothing fits, usually because too little of the terrain is known. */
-    public Route plan(Habitat habitat, List<Route> existing) {
-        if (habitat == Habitat.PEAK) {
-            return planCircle(existing);
+    /**
+     * Returns null if nothing fits, usually because too little of the terrain is known, or the birds don't live here.
+     *
+     * @param birds set of birds that could use the route. At least one of them must live there.
+     */
+    public Route plan(Habitat habitat, int birds, List<Route> existing) {
+        if (habitat == Habitat.PEAK || habitat == Habitat.SEA) {
+            return planCircle(habitat, birds, existing);
         }
         List<Path> paths = new ArrayList<>();
         int reach = (int) (FARTHEST_MIDDLE / HeightMap.CELL);
         for (int cellX = -reach; cellX <= reach; cellX += 2) {
             for (int cellZ = -reach; cellZ <= reach; cellZ += 2) {
                 for (int i = 0; i < DIRECTIONS; i++) {
-                    Path path = walk(
-                        habitat,
-                        eyeX + cellX * HeightMap.CELL,
-                        eyeZ + cellZ * HeightMap.CELL,
-                        Math.PI * i / DIRECTIONS);
-                    if (path != null && score(path, habitat, existing)) {
+                    double startX = eyeX + cellX * HeightMap.CELL;
+                    double startZ = eyeZ + cellZ * HeightMap.CELL;
+                    if ((map.birdsAt(startX, startZ) & birds) == 0) {
+                        continue;
+                    }
+                    Path path = walk(habitat, startX, startZ, Math.PI * i / DIRECTIONS);
+                    if (path != null && score(path, habitat, birds, existing)) {
                         paths.add(path);
                     }
                 }
@@ -107,30 +121,45 @@ public class RoutePlanner {
         return null;
     }
 
-    /** Finds the best summit to circle. Returns null if there is none, which is normal in flat land. */
-    private Route planCircle(List<Route> existing) {
+    /** Finds the best summit or piece of sea to circle. Returns null if there is none, which is normal. */
+    private Route planCircle(Habitat habitat, int birds, List<Route> existing) {
         Route best = null;
         double bestScore = Double.NEGATIVE_INFINITY;
         int eyeCellX = (int) Math.floor(eyeX / HeightMap.CELL);
         int eyeCellZ = (int) Math.floor(eyeZ / HeightMap.CELL);
-        int reach = (int) (FARTHEST_PEAK / HeightMap.CELL);
+        int reach = (int) (FARTHEST_CIRCLE / HeightMap.CELL);
         for (int cellX = eyeCellX - reach; cellX <= eyeCellX + reach; cellX++) {
             for (int cellZ = eyeCellZ - reach; cellZ <= eyeCellZ + reach; cellZ++) {
                 double centerX = (cellX + 0.5) * HeightMap.CELL;
                 double centerZ = (cellZ + 0.5) * HeightMap.CELL;
                 double distance = Math.hypot(centerX - eyeX, centerZ - eyeZ);
-                if (distance < NEAREST_MIDDLE || distance > FARTHEST_PEAK || !isSummit(cellX, cellZ)) {
+                if (distance < NEAREST_MIDDLE || distance > FARTHEST_CIRCLE
+                    || (map.birdsAt(centerX, centerZ) & birds) == 0
+                    || !(habitat == Habitat.PEAK ? isSummit(cellX, cellZ) : isOpenSea(centerX, centerZ, birds))) {
                     continue;
                 }
-                double relief = sample(land, centerX, centerZ) - sample(surroundings, centerX, centerZ);
-                double height = highestAround(centerX, centerZ) + Habitat.PEAK.clearance;
-                // Unknown terrain gives NaN, which fails both of these.
-                if (!(relief >= LOWEST_SUMMIT) || !(height > 0) || !isFree(centerX, height, centerZ, existing)) {
+                double highest = highestAround(centerX, centerZ);
+                double height = highest + habitat.clearance;
+                double appeal;
+                // Unknown terrain gives NaN, which fails all of these.
+                if (habitat == Habitat.PEAK) {
+                    double relief = sample(land, centerX, centerZ) - sample(surroundings, centerX, centerZ);
+                    if (!(relief >= LOWEST_SUMMIT)) {
+                        continue;
+                    }
+                    appeal = Math.min(relief, 50);
+                } else {
+                    if (!(highest - map.at(centerX, centerZ) <= HIGHEST_CLIFF)) {
+                        continue;
+                    }
+                    appeal = isNearShore(centerX, centerZ) ? 25 : 0;
+                }
+                if (!(height > 0) || !isFree(centerX, height, centerZ, existing)) {
                     continue;
                 }
                 boolean visible = map.canSee(eyeX, eyeY, eyeZ, centerX, height, centerZ);
-                double score = Math.min(relief, 50) + (visible ? 40 : 0)
-                    - Math.abs(distance - BEST_PEAK) / 6
+                double score = appeal + (visible ? 40 : 0)
+                    - Math.abs(distance - BEST_CIRCLE) / 6
                     + random.nextDouble() * 10;
                 if (score > bestScore) {
                     bestScore = score;
@@ -139,6 +168,33 @@ public class RoutePlanner {
             }
         }
         return best;
+    }
+
+    /** Whether the birds live in most of the circle, and not only in the middle. */
+    private boolean isOpenSea(double centerX, double centerZ, int birds) {
+        int atHome = 0;
+        int count = 8;
+        for (int i = 0; i < count; i++) {
+            double angle = Math.PI * 2 * i / count;
+            double x = centerX + Math.cos(angle) * CIRCLE_RADIUS;
+            double z = centerZ + Math.sin(angle) * CIRCLE_RADIUS;
+            if ((map.birdsAt(x, z) & birds) != 0) {
+                atHome++;
+            }
+        }
+        return atHome >= count * LEAST_AT_HOME;
+    }
+
+    private boolean isNearShore(double centerX, double centerZ) {
+        double land = map.at(centerX, centerZ) + LAND;
+        for (double x = -NEAR_SHORE; x <= NEAR_SHORE; x += HeightMap.CELL) {
+            for (double z = -NEAR_SHORE; z <= NEAR_SHORE; z += HeightMap.CELL) {
+                if (map.at(centerX + x, centerZ + z) > land) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private boolean isSummit(int cellX, int cellZ) {
@@ -250,8 +306,17 @@ public class RoutePlanner {
     }
 
     /** Returns false if the path is unsuitable. */
-    private boolean score(Path path, Habitat habitat, List<Route> existing) {
+    private boolean score(Path path, Habitat habitat, int birds, List<Route> existing) {
         int count = path.x.length;
+        int atHome = 0;
+        for (int i = 0; i < count; i++) {
+            if ((map.birdsAt(path.x[i], path.z[i]) & birds) != 0) {
+                atHome++;
+            }
+        }
+        if (atHome < count * LEAST_AT_HOME) {
+            return false;
+        }
         double middleX = 0;
         double middleZ = 0;
         for (int i = 0; i < count; i++) {

@@ -1,7 +1,13 @@
 package com.xyrth.distantbirds.flight;
 
-/** The highest point of the terrain, trees included, in each chunk-sized cell around some position. Never changes. */
+/**
+ * The highest point of the terrain, trees included, in each chunk-sized cell around some position, and which birds live
+ * there. Never changes.
+ */
 public class HeightMap {
+
+    /** Set of birds that contains all of them. */
+    public static final int ANY_BIRD = -1;
 
     /** Blocks per cell. */
     public static final int CELL = 16;
@@ -13,16 +19,19 @@ public class HeightMap {
     private final int minZ;
     private final int width;
     private final float[] heights;
+    private final int[] birds;
 
     /**
      * @param minX    cell with the lowest x
      * @param heights by x * width + z, or NaN where the terrain isn't known
+     * @param birds   set of birds that live there, as a bit mask, in the same order
      */
-    public HeightMap(int minX, int minZ, int width, float[] heights) {
+    public HeightMap(int minX, int minZ, int width, float[] heights, int[] birds) {
         this.minX = minX;
         this.minZ = minZ;
         this.width = width;
         this.heights = heights;
+        this.birds = birds;
     }
 
     public int minX() {
@@ -50,6 +59,13 @@ public class HeightMap {
     /** Height at a block position, or NaN if unknown. */
     public float at(double x, double z) {
         return cell((int) Math.floor(x / CELL), (int) Math.floor(z / CELL));
+    }
+
+    /** Set of birds that live at a block position, or none outside the map. */
+    public int birdsAt(double x, double z) {
+        int column = (int) Math.floor(x / CELL) - minX;
+        int row = (int) Math.floor(z / CELL) - minZ;
+        return column < 0 || row < 0 || column >= width || row >= width ? 0 : birds[column * width + row];
     }
 
     /** Whether no known terrain is between the eye and the target. */

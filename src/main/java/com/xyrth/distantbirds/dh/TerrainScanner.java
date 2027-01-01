@@ -19,8 +19,9 @@ import com.seibel.distanthorizons.api.objects.data.DhApiTerrainDataPoint;
 import com.xyrth.distantbirds.flight.HeightMap;
 
 /**
- * Reads terrain heights that Distant Horizons has already saved, and remembers them. It never generates terrain. Every
- * read waits for Distant Horizons' busy worker threads, so only use this on a background thread, and always the same
+ * Reads terrain heights and biomes that Distant Horizons has already saved, and remembers them. It never generates
+ * terrain. Every read waits for Distant Horizons' busy worker threads, so only use this on a background thread, and
+ * always the same
  * one.
  */
 class TerrainScanner {
@@ -46,18 +47,26 @@ class TerrainScanner {
     private static final long FIRST_RETRY_NANOS = 30_000_000_000L;
     private static final long LONGEST_RETRY_NANOS = 120_000_000_000L;
 
-    private static class Section {
+    /** What one read finds, by x * CELLS + z. */
+    private static class Terrain {
 
         /** NaN where Distant Horizons has nothing yet. */
-        final float[] heights;
+        final float[] heights = new float[CELLS * CELLS];
+        /** Sets of birds that live there. */
+        final int[] birds = new int[CELLS * CELLS];
+    }
+
+    private static class Section {
+
+        final Terrain terrain;
         final boolean complete;
         final long readAt = System.nanoTime();
         final long retryNanos;
 
         /** @param previous the last time this section was read, or null */
-        Section(float[] heights, Section previous) {
-            this.heights = heights;
-            this.complete = isComplete(heights);
+        Section(Terrain terrain, Section previous) {
+            this.terrain = terrain;
+            this.complete = isComplete(terrain.heights);
             this.retryNanos = previous == null ? FIRST_RETRY_NANOS
                 : Math.min(previous.retryNanos * 2, LONGEST_RETRY_NANOS);
         }
@@ -73,8 +82,13 @@ class TerrainScanner {
         thread.setPriority(Thread.MIN_PRIORITY);
         return thread;
     });
+    private final BirdBiomes biomes;
     private final Map<Long, Section> sections = new HashMap<>();
     private int lastReadCount;
+
+    TerrainScanner(BirdBiomes biomes) {
+        this.biomes = biomes;
+    }
 
     HeightMap scan(IDhApiLevelWrapper level, double blockX, double blockZ)
         throws ExecutionException, InterruptedException {
@@ -86,15 +100,18 @@ class TerrainScanner {
 
         int width = size * CELLS;
         float[] heights = new float[width * width];
+        int[] birds = new int[width * width];
         for (int x = 0; x < size; x++) {
             for (int z = 0; z < size; z++) {
-                float[] section = sections.get(key(minX + x, minZ + z)).heights;
+                Terrain terrain = sections.get(key(minX + x, minZ + z)).terrain;
                 for (int i = 0; i < CELLS; i++) {
-                    System.arraycopy(section, i * CELLS, heights, (x * CELLS + i) * width + z * CELLS, CELLS);
+                    int to = (x * CELLS + i) * width + z * CELLS;
+                    System.arraycopy(terrain.heights, i * CELLS, heights, to, CELLS);
+                    System.arraycopy(terrain.birds, i * CELLS, birds, to, CELLS);
                 }
             }
         }
-        return new HeightMap(minX * CELLS, minZ * CELLS, width, heights);
+        return new HeightMap(minX * CELLS, minZ * CELLS, width, heights, birds);
     }
 
     /** How many sections the last scan had to read, rather than remember. */
@@ -123,7 +140,7 @@ class TerrainScanner {
     /** Reads every section in the square that isn't known yet, several at once, and waits for them. */
     private void readMissing(IDhApiLevelWrapper level, int minX, int minZ, int size)
         throws ExecutionException, InterruptedException {
-        Map<Long, Future<float[]>> reads = new LinkedHashMap<>();
+        Map<Long, Future<Terrain>> reads = new LinkedHashMap<>();
         for (int x = minX; x < minX + size; x++) {
             for (int z = minZ; z < minZ + size; z++) {
                 Section section = sections.get(key(x, z));
@@ -135,10 +152,10 @@ class TerrainScanner {
             }
         }
         lastReadCount = reads.size();
-        for (Map.Entry<Long, Future<float[]>> read : reads.entrySet()) {
-            float[] heights = read.getValue()
+        for (Map.Entry<Long, Future<Terrain>> read : reads.entrySet()) {
+            Terrain terrain = read.getValue()
                 .get();
-            sections.put(read.getKey(), new Section(heights, sections.get(read.getKey())));
+            sections.put(read.getKey(), new Section(terrain, sections.get(read.getKey())));
         }
     }
 
@@ -156,40 +173,46 @@ class TerrainScanner {
     }
 
     /** Runs on the readers' threads. */
-    private static float[] read(IDhApiLevelWrapper level, int blockX, int blockZ) {
+    private Terrain read(IDhApiLevelWrapper level, int blockX, int blockZ) {
         // A section takes a lot of memory and nothing else needs this one, so the cache only lasts for one read.
         try (IDhApiTerrainDataCache cache = DhApi.Delayed.terrainRepo.createSoftCache()) {
             return read(level, blockX, blockZ, cache);
         }
     }
 
-    private static float[] read(IDhApiLevelWrapper level, int blockX, int blockZ, IDhApiTerrainDataCache cache) {
+    private Terrain read(IDhApiLevelWrapper level, int blockX, int blockZ, IDhApiTerrainDataCache cache) {
         IDhApiTerrainDataRepo repo = DhApi.Delayed.terrainRepo;
-        float[] result = new float[CELLS * CELLS];
+        Terrain result = new Terrain();
         for (int x = SAMPLE_SPACING / 2; x < SECTION; x += SAMPLE_SPACING) {
             for (int z = SAMPLE_SPACING / 2; z < SECTION; z += SAMPLE_SPACING) {
                 DhApiResult<DhApiTerrainDataPoint[]> column = repo
                     .getColumnDataAtBlockPos(level, blockX + x, blockZ + z, cache);
                 if (!column.success) {
                     // The rest of the section would fail in the same way.
-                    Arrays.fill(result, Float.NaN);
+                    Arrays.fill(result.heights, Float.NaN);
                     return result;
                 }
                 int cell = x / HeightMap.CELL * CELLS + z / HeightMap.CELL;
                 // One unknown column makes the whole cell unknown, because Math.max keeps NaN.
-                result[cell] = Math.max(result[cell], surface(column.payload));
+                DhApiTerrainDataPoint surface = surface(column.payload);
+                result.heights[cell] = Math
+                    .max(result.heights[cell], surface == null ? Float.NaN : surface.topYBlockPos);
+                if (surface != null) {
+                    result.birds[cell] = biomes
+                        .birdsIn(surface.biomeWrapper == null ? null : surface.biomeWrapper.getWrappedMcObject());
+                }
             }
         }
         return result;
     }
 
-    /** Columns run from top to bottom. */
-    private static float surface(DhApiTerrainDataPoint[] column) {
+    /** The highest thing that isn't air, or null if there is nothing. Columns run from top to bottom. */
+    private static DhApiTerrainDataPoint surface(DhApiTerrainDataPoint[] column) {
         for (DhApiTerrainDataPoint point : column) {
             if (point != null && point.blockStateWrapper != null && !point.blockStateWrapper.isAir()) {
-                return point.topYBlockPos;
+                return point;
             }
         }
-        return Float.NaN;
+        return null;
     }
 }
