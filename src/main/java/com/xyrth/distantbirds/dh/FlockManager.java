@@ -32,6 +32,7 @@ import com.xyrth.distantbirds.client.BirdMesh;
 import com.xyrth.distantbirds.client.BirdModel;
 import com.xyrth.distantbirds.client.GullMesh;
 import com.xyrth.distantbirds.client.RaptorMesh;
+import com.xyrth.distantbirds.client.StarlingMesh;
 import com.xyrth.distantbirds.flight.Habitat;
 import com.xyrth.distantbirds.flight.HeightMap;
 import com.xyrth.distantbirds.flight.Route;
@@ -42,10 +43,12 @@ import cpw.mods.fml.common.gameevent.TickEvent;
 
 /**
  * Keeps birds flying around the player: snow geese low through the valleys, brown geese high along the skyline,
- * raptors circling summits, and gulls over the sea. Distant Horizons draws them as boxes beyond the vanilla terrain,
- * because only it can hide
- * birds behind its mountains. Near the vanilla terrain, which would cover those boxes, we draw textured models instead.
- * Everything here runs on the client thread, except for finding routes.
+ * raptors circling summits, gulls over the sea, and now and then a murmuration at dusk. Distant Horizons draws them as
+ * boxes beyond the vanilla terrain, because only it can hide birds behind its mountains. Near the vanilla terrain,
+ * which
+ * would cover those boxes, we draw textured models instead. Everything here runs on the client thread, except for
+ * finding
+ * routes.
  */
 public class FlockManager implements BirdLayer.Drawer {
 
@@ -122,6 +125,7 @@ public class FlockManager implements BirdLayer.Drawer {
     private final BirdMesh gooseMesh = new BirdMesh();
     private final BirdMesh raptorMesh = new RaptorMesh();
     private final BirdMesh gullMesh = new GullMesh();
+    private final BirdMesh starlingMesh = new StarlingMesh();
     private BirdLayer layer;
 
     /** Counts our own ticks: the world time jumps whenever the server corrects it. */
@@ -250,9 +254,13 @@ public class FlockManager implements BirdLayer.Drawer {
             Flock flock = iterator.next();
             flock.move(ticks);
             Habitat habitat = BirdBiomes.habitatOf(flock.model);
-            boolean unwanted = isLeftBehind(flock.route) || !Config.isEnabled(flock.model)
+            boolean unwanted = flock.isLeaving() || isLeftBehind(flock.route)
+                || !Config.isEnabled(flock.model)
                 || flying[habitat.ordinal()] >= conditions.limit(habitat);
-            if (unwanted && !sightline.canSee(flock)) {
+            if (unwanted) {
+                flock.leave();
+            }
+            if (unwanted && (flock.hasLeft() || !sightline.canSee(flock))) {
                 flock.detach(register);
                 iterator.remove();
             } else {
@@ -333,6 +341,9 @@ public class FlockManager implements BirdLayer.Drawer {
     }
 
     private BirdModel pickModel(RouteFinder.Plan plan) {
+        if (plan.habitat == Habitat.FIELD) {
+            return BirdModel.STARLING;
+        }
         if (plan.habitat == Habitat.SEA) {
             return BirdModel.GULL;
         }
@@ -360,6 +371,8 @@ public class FlockManager implements BirdLayer.Drawer {
                 return between(1, Raptors.LARGEST_GROUP);
             case GULL:
                 return between(Gulls.SMALLEST_GROUP, Gulls.LARGEST_GROUP);
+            case STARLING:
+                return Math.max(Math.round(Murmuration.CLUSTERS * Config.density), 1);
             default:
                 return between(SMALLEST_FLOCK, LARGEST_FLOCK);
         }
@@ -375,9 +388,19 @@ public class FlockManager implements BirdLayer.Drawer {
                 return new Raptors(model, wingspanOf(model), size, route, start, ticks);
             case GULL:
                 return new Gulls(model, wingspanOf(model), size, route, start, ticks);
+            case STARLING:
+                // Test flocks start in the sky.
+                long started = testing ? ticks - Murmuration.ALOFT_TICKS : ticks;
+                return new Murmuration(model, wingspanOf(model), size, route, groundBelow(route), started);
             default:
                 return new Flock(model, wingspanOf(model), size, route, start, ticks);
         }
+    }
+
+    private double groundBelow(Route route) {
+        float ground = map == null ? Float.NaN : map.at(route.centerX, route.centerZ);
+        // Test flocks can be anywhere. They never use this.
+        return Float.isNaN(ground) ? 0 : ground;
     }
 
     /** Starts looking for the routes that are missing, if any. */
@@ -400,6 +423,7 @@ public class FlockManager implements BirdLayer.Drawer {
         // Circles first, because geese have more places to choose from.
         addMissing(wanted, Habitat.PEAK, counts, conditions);
         addMissing(wanted, Habitat.SEA, counts, conditions);
+        addMissing(wanted, Habitat.FIELD, counts, conditions);
         addMissing(wanted, Habitat.VALLEY, counts, conditions);
         addMissing(wanted, Habitat.SKYLINE, counts, conditions);
         if (wanted.isEmpty()) {
@@ -465,6 +489,8 @@ public class FlockManager implements BirdLayer.Drawer {
                 return "Raptors over a summit";
             case SEA:
                 return "Gulls over the sea";
+            case FIELD:
+                return "A murmuration of starlings over open country";
             default:
                 return "Brown geese on the skyline";
         }
@@ -560,19 +586,7 @@ public class FlockManager implements BirdLayer.Drawer {
         BirdMesh mesh = meshOf(flock.model);
         Tessellator tessellator = Tessellator.instance;
         tessellator.startDrawingQuads();
-        for (Bird bird : flock.birds) {
-            if (bird.close) {
-                mesh.draw(
-                    flock.model,
-                    bird.position.x - RenderManager.renderPosX,
-                    bird.position.y - RenderManager.renderPosY,
-                    bird.position.z - RenderManager.renderPosZ,
-                    bird.yaw,
-                    bird.beat * Math.PI * 2,
-                    bird.flapping,
-                    flock.wingspan);
-            }
-        }
+        flock.drawClose(mesh, RenderManager.renderPosX, RenderManager.renderPosY, RenderManager.renderPosZ);
         tessellator.draw();
     }
 
@@ -582,6 +596,8 @@ public class FlockManager implements BirdLayer.Drawer {
                 return raptorMesh;
             case GULL:
                 return gullMesh;
+            case STARLING:
+                return starlingMesh;
             default:
                 return gooseMesh;
         }
@@ -617,7 +633,7 @@ public class FlockManager implements BirdLayer.Drawer {
         testing = false;
         announce = false;
         Conditions conditions = new Conditions(Minecraft.getMinecraft().theWorld);
-        if (conditions.isNight()) {
+        if (conditions.isNight() && !conditions.allowsBirds()) {
             return "Birds rest at night. They will be back after sunrise.";
         }
         if (!conditions.allowsBirds()) {
@@ -651,7 +667,7 @@ public class FlockManager implements BirdLayer.Drawer {
         // Start at the point nearest to the player.
         double start = Math.atan2(-aheadZ, -aheadX) * radius;
         // Raptors limit this to their largest group.
-        int size = TEST_FLOCK_SIZE;
+        int size = model.kind == BirdModel.Kind.STARLING ? pickSize(model) : TEST_FLOCK_SIZE;
         flocks.add(createFlock(model, size, route, start));
         return "One test flock is circling at y=" + Config.testHeight + ". Use /distantbirds for normal flocks.";
     }

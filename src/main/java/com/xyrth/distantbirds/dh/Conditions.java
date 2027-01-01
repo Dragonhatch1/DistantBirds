@@ -1,5 +1,7 @@
 package com.xyrth.distantbirds.dh;
 
+import java.util.Random;
+
 import net.minecraft.world.World;
 
 import com.xyrth.distantbirds.Config;
@@ -18,20 +20,40 @@ final class Conditions {
     private static final float RAIN = 0.2F;
     /** Height of the sun, from -1 at midnight to 1 at noon, below which it's too dark to notice a distant bird. */
     private static final double DARK = -0.35;
+    /** Heights of the sun between which starlings gather, in the evening only. */
+    private static final double GATHER = 0.3;
+    private static final double ROOST = -0.12;
+    private static final int TICKS_PER_DAY = 24000;
 
     private final double sunHeight;
     private final boolean raining;
+    private final boolean starlings;
 
     Conditions(World world) {
-        this(Math.cos(world.getCelestialAngleRadians(1)), world.getRainStrength(1));
+        this(
+            Math.cos(world.getCelestialAngleRadians(1)),
+            world.getRainStrength(1),
+            isEvening(world.getCelestialAngleRadians(1)) && isMurmurationDay(world.getWorldTime() / TICKS_PER_DAY));
     }
 
-    Conditions(double sunHeight, float rainStrength) {
+    /** @param starlings whether this is an evening with a murmuration */
+    Conditions(double sunHeight, float rainStrength, boolean starlings) {
         this.sunHeight = sunHeight;
         this.raining = rainStrength > RAIN;
+        this.starlings = starlings;
     }
 
-    /** Whether the sun is down, which is when every bird rests. */
+    /** @param angle of the sun in radians, where 0 is noon */
+    static boolean isEvening(double angle) {
+        return Math.sin(angle) > 0;
+    }
+
+    /** The same all evening, and after joining the world again. */
+    static boolean isMurmurationDay(long day) {
+        return new Random(day * 341873128712L).nextFloat() < Config.murmurationChance;
+    }
+
+    /** Whether the sun is down, which is when every bird rests, except for starlings at dusk. */
     boolean isNight() {
         return sunHeight < 0;
     }
@@ -45,6 +67,10 @@ final class Conditions {
         int normal = normalLimit(habitat);
         if (normal == 0 || Config.density <= 0 || BirdBiomes.birdsOf(habitat) == 0) {
             return 0;
+        }
+        if (habitat == Habitat.FIELD) {
+            // The density changes the size of the murmuration instead.
+            return normal;
         }
         return Math.max(Math.round(normal * Config.density), 1);
     }
@@ -60,6 +86,9 @@ final class Conditions {
     }
 
     private int normalLimit(Habitat habitat) {
+        if (habitat == Habitat.FIELD) {
+            return starlings && !raining && sunHeight < GATHER && sunHeight > ROOST ? 1 : 0;
+        }
         if (isNight()) {
             return 0;
         }

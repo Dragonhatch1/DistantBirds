@@ -31,6 +31,7 @@ class BirdBiomes {
     private static final int BALD_EAGLE = bit(BirdModel.BALD_EAGLE);
     private static final int RED_TAILED_HAWK = bit(BirdModel.RED_TAILED_HAWK);
     private static final int GULL = bit(BirdModel.GULL);
+    private static final int STARLING = bit(BirdModel.STARLING);
 
     /** Never changes after the constructor, so other threads can read it. */
     private final Map<BiomeGenBase, Integer> birds = new IdentityHashMap<>();
@@ -63,6 +64,9 @@ class BirdBiomes {
     static Habitat habitatOf(BirdModel model) {
         if (model.kind == BirdModel.Kind.GULL) {
             return Habitat.SEA;
+        }
+        if (model.kind == BirdModel.Kind.STARLING) {
+            return Habitat.FIELD;
         }
         if (model.kind == BirdModel.Kind.RAPTOR) {
             return Habitat.PEAK;
@@ -146,6 +150,9 @@ class BirdBiomes {
         }
         if ((forest || sandy || hasAny(types, PLAINS, SAVANNA, MESA)) && !snowy) {
             birds |= RED_TAILED_HAWK;
+        }
+        if (hasAny(types, PLAINS, SWAMP, RIVER) && !(hot || snowy || sandy || hasAny(types, DENSE, MOUNTAIN))) {
+            birds |= STARLING;
         }
         return birds;
     }

@@ -18,7 +18,7 @@ class BirdBoxes {
     static final int GLIDING = POSES;
     static final int HEADINGS = 16;
     /** Steps of brightness, so that boxes can be reused until the light has really changed. */
-    private static final int SHADES = 64;
+    static final int SHADES = 64;
 
     private final BirdModel model;
     private final double cubeSize;
@@ -64,7 +64,7 @@ class BirdBoxes {
         return boxes;
     }
 
-    private static Color darken(Color color, float brightness) {
+    static Color darken(Color color, float brightness) {
         return new Color(
             color.getRed() / 255F * brightness,
             color.getGreen() / 255F * brightness,

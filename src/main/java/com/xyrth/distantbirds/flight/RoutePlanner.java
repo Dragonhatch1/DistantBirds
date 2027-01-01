@@ -57,7 +57,7 @@ public class RoutePlanner {
     private static final int SUMMIT_RADIUS = 4;
     /** Blocks that a summit must stand above the average of the land around it. */
     private static final double LOWEST_SUMMIT = 12;
-    /** Blocks that cliffs near a circle over the sea may stand above the water, because the birds fly above them. */
+    /** Blocks that cliffs near a circle may stand above its middle, because the birds fly above them. */
     private static final double HIGHEST_CLIFF = 24;
     /** How far from land still counts as near the shore. */
     private static final double NEAR_SHORE = 80;
@@ -91,7 +91,7 @@ public class RoutePlanner {
      * @param birds set of birds that could use the route. At least one of them must live there.
      */
     public Route plan(Habitat habitat, int birds, List<Route> existing) {
-        if (habitat == Habitat.PEAK || habitat == Habitat.SEA) {
+        if (habitat.circular) {
             return planCircle(habitat, birds, existing);
         }
         List<Path> paths = new ArrayList<>();
@@ -121,7 +121,10 @@ public class RoutePlanner {
         return null;
     }
 
-    /** Finds the best summit or piece of sea to circle. Returns null if there is none, which is normal. */
+    /**
+     * Finds the best summit, or piece of sea or open country, to circle. Returns null if there is none, which is
+     * normal.
+     */
     private Route planCircle(Habitat habitat, int birds, List<Route> existing) {
         Route best = null;
         double bestScore = Double.NEGATIVE_INFINITY;
@@ -135,7 +138,7 @@ public class RoutePlanner {
                 double distance = Math.hypot(centerX - eyeX, centerZ - eyeZ);
                 if (distance < NEAREST_MIDDLE || distance > FARTHEST_CIRCLE
                     || (map.birdsAt(centerX, centerZ) & birds) == 0
-                    || !(habitat == Habitat.PEAK ? isSummit(cellX, cellZ) : isOpenSea(centerX, centerZ, birds))) {
+                    || !(habitat == Habitat.PEAK ? isSummit(cellX, cellZ) : isMostlyHome(centerX, centerZ, birds))) {
                     continue;
                 }
                 double highest = highestAround(centerX, centerZ);
@@ -152,7 +155,7 @@ public class RoutePlanner {
                     if (!(highest - map.at(centerX, centerZ) <= HIGHEST_CLIFF)) {
                         continue;
                     }
-                    appeal = isNearShore(centerX, centerZ) ? 25 : 0;
+                    appeal = habitat == Habitat.SEA && isNearShore(centerX, centerZ) ? 25 : 0;
                 }
                 if (!(height > 0) || !isFree(centerX, height, centerZ, existing)) {
                     continue;
@@ -171,7 +174,7 @@ public class RoutePlanner {
     }
 
     /** Whether the birds live in most of the circle, and not only in the middle. */
-    private boolean isOpenSea(double centerX, double centerZ, int birds) {
+    private boolean isMostlyHome(double centerX, double centerZ, int birds) {
         int atHome = 0;
         int count = 8;
         for (int i = 0; i < count; i++) {

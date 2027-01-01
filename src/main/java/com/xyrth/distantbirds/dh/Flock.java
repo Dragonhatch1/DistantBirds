@@ -1,6 +1,7 @@
 package com.xyrth.distantbirds.dh;
 
 import com.seibel.distanthorizons.api.interfaces.render.IDhApiCustomRenderRegister;
+import com.xyrth.distantbirds.client.BirdMesh;
 import com.xyrth.distantbirds.client.BirdModel;
 import com.xyrth.distantbirds.flight.Route;
 
@@ -88,6 +89,39 @@ class Flock {
                 return true;
             }
         }
+        return false;
+    }
+
+    /**
+     * Adds the close versions to the tessellator, which must be drawing quads.
+     *
+     * @param cameraX where the tessellator's origin is
+     */
+    void drawClose(BirdMesh mesh, double cameraX, double cameraY, double cameraZ) {
+        for (Bird bird : birds) {
+            if (bird.close) {
+                mesh.draw(
+                    model,
+                    bird.position.x - cameraX,
+                    bird.position.y - cameraY,
+                    bird.position.z - cameraZ,
+                    bird.yaw,
+                    bird.beat * Math.PI * 2,
+                    bird.flapping,
+                    wingspan);
+            }
+        }
+    }
+
+    /** Starts to leave in plain view, for flocks that can. The others just have to wait until nobody is looking. */
+    void leave() {}
+
+    boolean isLeaving() {
+        return false;
+    }
+
+    /** Whether it has finished leaving, so that nobody can see it anymore. */
+    boolean hasLeft() {
         return false;
     }
 

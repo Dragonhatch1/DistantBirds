@@ -20,7 +20,9 @@ public class BirdModel {
         /** Glides with its wings in a shallow V, and flaps only now and then. */
         RAPTOR,
         /** Glides on arched wings, and flaps in short bursts. */
-        GULL
+        GULL,
+        /** Always flies in a crowd. */
+        STARLING
     }
 
     /** One colored cube. Positions are in cubes, relative to the middle of the bird. */
@@ -78,11 +80,13 @@ public class BirdModel {
         0x3A2C22);
 
     public static final BirdModel GULL = gull();
+    public static final BirdModel STARLING = starling();
 
     /** Back edge of the wings. Cubes behind it belong to the tail, which doesn't flap. */
     private static final int WING_BACK = -1;
 
-    public static final BirdModel[] ALL = { GOOSE, SNOW_GOOSE, GOLDEN_EAGLE, BALD_EAGLE, RED_TAILED_HAWK, GULL };
+    public static final BirdModel[] ALL = { GOOSE, SNOW_GOOSE, GOLDEN_EAGLE, BALD_EAGLE, RED_TAILED_HAWK, GULL,
+        STARLING };
 
     /** Cubes in one wing, from the body to the tip. */
     private final int wingLength;
@@ -217,6 +221,13 @@ public class BirdModel {
             .wing(2, 4, 1, grey, white)
             .wing(5, 5, 0, grey, black)
             .wing(6, 6, -1, black);
+    }
+
+    private static BirdModel starling() {
+        int dark = 0x25222A;
+        return new BirdModel("starling", 3, 0.4F, Kind.STARLING).body(-2, dark, dark, dark, dark)
+            .wing(1, 2, 0, dark)
+            .wing(3, 3, -1, dark);
     }
 
     /** All raptors share one shape. The colors of the tail and wings run from front to back. */

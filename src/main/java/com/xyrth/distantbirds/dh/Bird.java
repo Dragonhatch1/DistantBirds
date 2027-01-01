@@ -36,6 +36,8 @@ class Bird {
     double beat;
     /** Strength of the wingbeat, from 0 for gliding to 1. */
     double flapping = 1;
+    /** How far its boxes reach past the position, in blocks. Only matters for more than one bird. */
+    double reach;
     /** Whether to draw the close version. */
     boolean close;
     /** Whether Distant Horizons should draw the distant version. Near the edge, both are on. */
@@ -60,7 +62,7 @@ class Bird {
         double dy = position.y - viewerY;
         double dz = position.z - viewerZ;
         double distance = Math.sqrt(dx * dx + dz * dz);
-        double margin = close ? LEAVING_MARGIN : MARGIN;
+        double margin = (close ? LEAVING_MARGIN : MARGIN) + reach;
         // Servers may send fewer chunks than we asked for, so also check for one just in front of the bird.
         double part = Math.max(1 - margin / Math.max(distance, 1), 0);
         close = distance < renderDistance + margin && chunks.isLoaded(viewerX + dx * part, viewerZ + dz * part);

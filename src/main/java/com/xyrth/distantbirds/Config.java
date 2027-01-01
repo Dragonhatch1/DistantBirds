@@ -20,6 +20,8 @@ public class Config {
     public static float density = 1;
     /** How large birds are, where 1 is life-sized. */
     public static float size = 1;
+    /** Chance of a murmuration each evening, from 0 to 1. */
+    public static float murmurationChance = 0.33F;
     public static int testHeight = 150;
     public static float shaderBrightness = 0.6F;
 
@@ -46,6 +48,13 @@ public class Config {
             "How many flocks to have around you. 1 is normal, 0.5 is about half, 2 is twice as many, and 0 is none.");
         size = config
             .getFloat("size", CATEGORY_BIRDS, 1, 0.5F, 3, "How large birds are. 1 is life-sized, and 2 is twice that.");
+        murmurationChance = config.getFloat(
+            "murmurationChance",
+            CATEGORY_BIRDS,
+            0.33F,
+            0,
+            1,
+            "Chance that a large flock of starlings gathers on a clear evening. 1 is every evening.");
         Set<String> disabled = new HashSet<>();
         for (BirdModel bird : BirdModel.ALL) {
             if (!config.getBoolean(bird.name, CATEGORY_SPECIES, true, "Whether these birds can appear.")) {
