@@ -2,7 +2,7 @@
 
 For a fresh Claude Code session in the new mod folder. Follow the `CLAUDE.md` in that folder; this file adds the design, the decisions already made, and what was found in the Distant Horizons (DH) source.
 
-## Where we left off (2026-12-31)
+## Where we left off (2027-01-01)
 
 **Done, and confirmed in game by the user:** Milestones 1 and 2, the close-up textured goose, life-sized birds, the V formation, terrain routes, new flocks turning up as you travel, and distant birds staying visible in front of DH terrain with shaders on (trap 9, `ShaderDepth`), and no more pixelated edges on birds (`VanillaFade`).
 
@@ -18,6 +18,7 @@ For a fresh Claude Code session in the new mod folder. Follow the `CLAUDE.md` in
 8. *Config.* In `config/distantbirds.cfg`, change `density`, `size` and the `species` switches, then run `/distantbirds`. Everything should apply without a restart.
 9. *Gulls.* `/distantbirds 60 gull` shows nine up close, and `/distantbirds swap gull` tests the change between versions. Then run `/distantbirds` by a coast: groups of 5-9 should loop over the water.
 10. *Murmuration.* `/distantbirds 60 starling` shows it in the sky. For a real one, set `murmurationChance=1` in the config, stand in plains in clear weather, use `/time set 11700` and then `/distantbirds`: the birds should stream up out of the ground, and back down about a minute and a half later. Check the frame rate, and that birds more than 48 blocks away look like small crosses with wings instead of plain bricks.
+11. *Crows, ravens and herons.* `/distantbirds 60 crow` (or `raven`, `heron`) shows eight, two or one up close, and `/distantbirds swap crow` tests the change between versions. Then run `/distantbirds` in clear weather and again after `/toggledownfall`: rain should bring a second group of crows and of ravens, where the biomes suit them. Check that herons roughly follow rivers and swamps.
 
 To test the first two: run `/distantbirds swap`, watch the flock from the ground, then fly 200 blocks or more above it and come back down. Try it with shaders on and off. Birds should never blink out. Close to the edge a bird may look blocky for a moment, because both versions are drawn while one fades into the other.
 
@@ -90,6 +91,9 @@ Life-sized birds are therefore small far away: a goose is about 7 px wide at 176
 | Red-tailed hawks | The same | 1.3 |
 | Gulls | Loose looping groups over ocean | 1.4 |
 | Starlings | Rare dusk murmuration, about 420 birds in the mockup | 0.4 |
+| Crows | 4-8 in a loose group, low over the countryside, more in rain | 0.95 |
+| Ravens | 1-2 along ridges, flapping and gliding in turn, more in rain | 1.3 |
+| Grey heron | Alone, low along rivers and over swamps | 1.85 |
 
 **Color rule:** pale birds against land, dark birds against sky. Brown geese vanished against the hills in the mockup.
 
@@ -216,6 +220,9 @@ Done, not yet tested in game: biomes (`BirdBiomes`). It goes by Forge's `BiomeDi
 | Red-tailed hawks | Summits in `PLAINS`, `SAVANNA`, `SANDY`, `FOREST` | `SNOWY`, `JUNGLE` |
 | Gulls | `OCEAN`, `BEACH` | `SNOWY` (white on white) |
 | Starlings | `PLAINS`, `SWAMP`, `RIVER` | `HOT`, `SNOWY`, `SANDY`, `DENSE`, `MOUNTAIN` |
+| Crows | `FOREST`, `PLAINS`, `SWAMP`, `RIVER`, `HILLS` | `HOT`, `SANDY`, `JUNGLE` |
+| Ravens | `COLD`, `MOUNTAIN`, `HILLS`, `CONIFEROUS` | `HOT`, `SANDY`, `SWAMP`, `JUNGLE` |
+| Herons | `SWAMP`, `RIVER` | `HOT`, `SNOWY`, `SANDY`, `MOUNTAIN` |
 
 - No birds: `NETHER`, `END`, `MUSHROOM`, or `SPOOKY` with `DEAD` or `MAGICAL`. `OCEAN` and `JUNGLE` have no birds but gulls, and gulls need `OCEAN` or `BEACH`. So inland jungle and frozen ocean stay empty.
 - Trap: Forge stores the `WATER` tag as `OCEAN` and `RIVER`. BoP's marshes and lakes have it, so `OCEAN` only counts without `RIVER`.
@@ -234,6 +241,13 @@ Done, not yet tested in game: the murmuration (`Murmuration`, `StarlingBoxes`, `
 - It streams up out of the ground and back down (`leave`, `hasLeft`), so it may start and end in view.
 - At normal render distances most of it counts as close. Full models took about 3.5 ms a frame there, so birds more than 48 blocks away are plain boxes, which took 0.2 ms when each bird was one box. Both were measured outside the game, without OpenGL. Each bird is now two boxes (`StarlingBoxes.shape`): a body crossed by a wing bar, as "Bold wings" in `murmuration.html` in the mockups folder. That isn't measured yet. **Measure it with Spark before raising `CLUSTERS`.**
 - The texture comes from `StarlingTextures.java`, and `starlings-preview.png` shows it from 180 blocks away, both in `ClaudeReferences\DistantBirds-Mockups`.
+
+**6. Rain birds.** Done, not yet tested in game: crows, ravens and grey herons (`LooseFlock`, `CrowMesh`, `RavenMesh`, `HeronMesh`, `Habitat.WOODS`, `RIDGE` and `WETLAND`).
+
+- In clear weather there is one group of each. In rain there are two of crows and two of ravens, to fill the sky that raptors and most geese leave.
+- They fly the same kind of terrain loops as geese, and are planned before them, because the many geese would take the room. Only 40% of a heron's path has to be over wetland, because rivers are narrow.
+- The approved mockup is `rainbirds.html` in `ClaudeReferences\DistantBirds-Mockups`. It also paints the textures: they are its "Close-up texture" canvases, saved as they are. They share the raptors' layout, and the heron's legs use a corner that those leave empty. The user doesn't want mallards.
+- In tests outside the game, on 40 generated landscapes, every flock found a route in rain, geese and raptors found as many as before within one route, and planning took about a third longer (54 to 73 ms).
 
 **Later, if wanted:** seasonal migration tied to the user's Seasonal Changes mod, and nearby birds, which would need our own renderer.
 

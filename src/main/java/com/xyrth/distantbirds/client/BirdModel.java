@@ -22,7 +22,13 @@ public class BirdModel {
         /** Glides on arched wings, and flaps in short bursts. */
         GULL,
         /** Always flies in a crowd. */
-        STARLING
+        STARLING,
+        /** Flaps steadily, like a goose, but faster. */
+        CROW,
+        /** Glides on flat wings between bursts of flapping. */
+        RAVEN,
+        /** Flaps slowly, on broad wings that bend down towards the tips. */
+        HERON
     }
 
     /** One colored cube. Positions are in cubes, relative to the middle of the bird. */
@@ -81,12 +87,15 @@ public class BirdModel {
 
     public static final BirdModel GULL = gull();
     public static final BirdModel STARLING = starling();
+    public static final BirdModel CROW = crow();
+    public static final BirdModel RAVEN = raven();
+    public static final BirdModel HERON = heron();
 
     /** Back edge of the wings. Cubes behind it belong to the tail, which doesn't flap. */
     private static final int WING_BACK = -1;
 
     public static final BirdModel[] ALL = { GOOSE, SNOW_GOOSE, GOLDEN_EAGLE, BALD_EAGLE, RED_TAILED_HAWK, GULL,
-        STARLING };
+        STARLING, CROW, RAVEN, HERON };
 
     /** Cubes in one wing, from the body to the tip. */
     private final int wingLength;
@@ -173,6 +182,18 @@ public class BirdModel {
             double glide = 0.08 * distanceFromBody + 0.018 * distanceFromBody * distanceFromBody;
             return glide + flapping * distanceFromBody * 0.5 * Math.sin(phase - distanceFromBody * 0.2);
         }
+        if (kind == Kind.CROW) {
+            return 0.05 * distanceFromBody
+                + flapping * distanceFromBody * 0.5 * Math.sin(phase - distanceFromBody * 0.2);
+        }
+        if (kind == Kind.RAVEN) {
+            return 0.03 * distanceFromBody
+                + flapping * distanceFromBody * 0.46 * Math.sin(phase - distanceFromBody * 0.22);
+        }
+        if (kind == Kind.HERON) {
+            double glide = 0.24 * Math.min(distanceFromBody, 2.8) - 0.17 * Math.max(distanceFromBody - 2.8, 0);
+            return glide + flapping * distanceFromBody * 0.46 * Math.sin(phase - distanceFromBody * 0.27);
+        }
         return flapping * distanceFromBody * 0.62 * Math.sin(phase - distanceFromBody * 0.22);
     }
 
@@ -228,6 +249,44 @@ public class BirdModel {
         return new BirdModel("starling", 3, 0.4F, Kind.STARLING).body(-2, dark, dark, dark, dark)
             .wing(1, 2, 0, dark)
             .wing(3, 3, -1, dark);
+    }
+
+    private static BirdModel crow() {
+        int black = 0x1E1F26;
+        int sheen = 0x2B2D3A;
+        return new BirdModel("crow", 6, 0.95F, Kind.CROW).body(-3, black, black, black, black, black, black, 0x2A2A2D)
+            .wing(1, 1, -3, black)
+            .wing(1, 4, 1, sheen, black, black)
+            .wing(5, 5, 1, black, black, black)
+            .wing(6, 6, 0, black);
+    }
+
+    private static BirdModel raven() {
+        int black = 0x17181F;
+        int sheen = 0x262B3C;
+        return new BirdModel("raven", 6, 1.3F, Kind.RAVEN)
+            .body(-4, black, black, black, black, black, black, black, 0x2A2A2D)
+            // With the cube behind it, a wedge-shaped tail.
+            .wing(1, 1, -3, black)
+            .wing(1, 2, 1, sheen, black, black)
+            .wing(3, 4, 1, sheen, black)
+            .wing(5, 5, 1, black, black, black)
+            // Two separate "fingers" at the tip.
+            .wing(6, 6, 1, black)
+            .wing(6, 6, -1, black);
+    }
+
+    private static BirdModel heron() {
+        int grey = 0x8592A0;
+        int dark = 0x2C323A;
+        int legs = 0x8A7748;
+        int beak = 0xD9A03C;
+        return new BirdModel("heron", 6, 1.85F, Kind.HERON)
+            .body(-5, legs, legs, 0x76828E, grey, grey, grey, grey, 0xEEF0EF, beak, beak)
+            .wing(1, 1, 1, grey, dark, dark)
+            .wing(2, 3, 2, grey, grey, dark, dark)
+            .wing(4, 5, 1, grey, dark, dark)
+            .wing(6, 6, 0, dark, dark);
     }
 
     /** All raptors share one shape. The colors of the tail and wings run from front to back. */

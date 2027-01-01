@@ -32,6 +32,9 @@ class BirdBiomes {
     private static final int RED_TAILED_HAWK = bit(BirdModel.RED_TAILED_HAWK);
     private static final int GULL = bit(BirdModel.GULL);
     private static final int STARLING = bit(BirdModel.STARLING);
+    private static final int CROW = bit(BirdModel.CROW);
+    private static final int RAVEN = bit(BirdModel.RAVEN);
+    private static final int HERON = bit(BirdModel.HERON);
 
     /** Never changes after the constructor, so other threads can read it. */
     private final Map<BiomeGenBase, Integer> birds = new IdentityHashMap<>();
@@ -70,6 +73,15 @@ class BirdBiomes {
         }
         if (model.kind == BirdModel.Kind.RAPTOR) {
             return Habitat.PEAK;
+        }
+        if (model.kind == BirdModel.Kind.CROW) {
+            return Habitat.WOODS;
+        }
+        if (model.kind == BirdModel.Kind.RAVEN) {
+            return Habitat.RIDGE;
+        }
+        if (model.kind == BirdModel.Kind.HERON) {
+            return Habitat.WETLAND;
         }
         return model == BirdModel.SNOW_GOOSE ? Habitat.VALLEY : Habitat.SKYLINE;
     }
@@ -153,6 +165,16 @@ class BirdBiomes {
         }
         if (hasAny(types, PLAINS, SWAMP, RIVER) && !(hot || snowy || sandy || hasAny(types, DENSE, MOUNTAIN))) {
             birds |= STARLING;
+        }
+        if ((forest || hasAny(types, PLAINS, SWAMP, RIVER, HILLS)) && !hot && !sandy) {
+            birds |= CROW;
+        }
+        if ((cold || hasAny(types, MOUNTAIN, HILLS, CONIFEROUS)) && !(hot || sandy || types.contains(SWAMP))) {
+            birds |= RAVEN;
+        }
+        // Herons need open water to fish in.
+        if (hasAny(types, SWAMP, RIVER) && !(hot || snowy || sandy || types.contains(MOUNTAIN))) {
+            birds |= HERON;
         }
         return birds;
     }

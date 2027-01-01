@@ -43,28 +43,42 @@ public class RaptorMesh extends BirdMesh {
     @Override
     void drawParts(BirdModel model, double phase, double flapping) {
         drawBody(BODY, TAIL);
+        drawWings(model, WING, FEATHERS, phase, flapping);
+    }
+
+    /**
+     * @param ribs     ribs of the wing, from the body outwards
+     * @param feathers pairs of ribs, one for each feather at the wingtip
+     */
+    void drawWings(BirdModel model, double[][] ribs, double[][] feathers, double phase, double flapping) {
         for (int side = -1; side <= 1; side += 2) {
-            for (int i = 0; i < WING.length - 1; i++) {
-                drawWing(model, side, WING[i], WING[i + 1], phase, flapping);
+            for (int i = 0; i < ribs.length - 1; i++) {
+                drawWing(model, side, ribs[i], ribs[i + 1], phase, flapping);
             }
-            for (int i = 0; i < FEATHERS.length; i += 2) {
-                drawWing(model, side, FEATHERS[i], FEATHERS[i + 1], phase, flapping);
+            for (int i = 0; i < feathers.length; i += 2) {
+                drawWing(model, side, feathers[i], feathers[i + 1], phase, flapping);
             }
         }
     }
 
-    /** @param sections pairs of cross-sections */
+    /**
+     * @param sections pairs of cross-sections
+     * @param tail     the same, for the tail
+     */
     void drawBody(double[][] sections, double[][] tail) {
         for (int i = 0; i < sections.length; i += 2) {
-            drawSection(sections[i], sections[i + 1], BODY_PART);
+            drawSection(sections[i], sections[i + 1], 0, BODY_PART);
         }
-        drawSection(tail[0], tail[1], TAIL_PART);
+        for (int i = 0; i < tail.length; i += 2) {
+            drawSection(tail[i], tail[i + 1], 0, TAIL_PART);
+        }
     }
 
-    private void drawSection(double[] back, double[] front, int part) {
+    /** @param middleX distance from the middle of the bird to the middle of this part */
+    void drawSection(double[] back, double[] front, double middleX, int part) {
         for (int corner = 0; corner < 8; corner++) {
             double[] section = (corner & 4) == 0 ? back : front;
-            cornerX[corner] = (corner & 1) == 0 ? -section[1] : section[1];
+            cornerX[corner] = middleX + ((corner & 1) == 0 ? -section[1] : section[1]);
             cornerY[corner] = (corner & 2) == 0 ? section[2] : section[3];
             cornerZ[corner] = section[0];
         }

@@ -10,7 +10,13 @@ public enum Habitat {
     /** Circles over the sea or a beach. */
     SEA(16),
     /** Stays above one piece of open country. Needs the most room below. */
-    FIELD(34);
+    FIELD(34),
+    /** Low over wooded or open country. */
+    WOODS(1, 14),
+    /** Along ridges, lower than the skyline. */
+    RIDGE(-1, 18),
+    /** Low along rivers and over marshes. */
+    WETLAND(1, 12);
 
     /** Whether routes are circles, rather than loops that follow the ground. */
     public final boolean circular;

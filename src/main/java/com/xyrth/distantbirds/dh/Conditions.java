@@ -15,6 +15,12 @@ final class Conditions {
     private static final int RAPTORS = 2;
     private static final int GULLS = 2;
     private static final int GULLS_IN_RAIN = 1;
+    // Crows and ravens don't mind rain, and fill the sky that the others leave empty.
+    private static final int CROWS = 1;
+    private static final int CROWS_IN_RAIN = 2;
+    private static final int RAVENS = 1;
+    private static final int RAVENS_IN_RAIN = 2;
+    private static final int HERONS = 1;
 
     /** Strength at which it counts as raining. Rain takes a few seconds to start or stop. */
     private static final float RAIN = 0.2F;
@@ -98,6 +104,15 @@ final class Conditions {
         }
         if (habitat == Habitat.SEA) {
             return raining ? GULLS_IN_RAIN : GULLS;
+        }
+        if (habitat == Habitat.WOODS) {
+            return raining ? CROWS_IN_RAIN : CROWS;
+        }
+        if (habitat == Habitat.RIDGE) {
+            return raining ? RAVENS_IN_RAIN : RAVENS;
+        }
+        if (habitat == Habitat.WETLAND) {
+            return HERONS;
         }
         return raining ? GEESE_IN_RAIN : GEESE;
     }

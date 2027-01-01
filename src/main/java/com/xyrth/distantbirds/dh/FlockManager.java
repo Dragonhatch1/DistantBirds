@@ -30,8 +30,11 @@ import com.xyrth.distantbirds.DistantBirds;
 import com.xyrth.distantbirds.client.BirdLayer;
 import com.xyrth.distantbirds.client.BirdMesh;
 import com.xyrth.distantbirds.client.BirdModel;
+import com.xyrth.distantbirds.client.CrowMesh;
 import com.xyrth.distantbirds.client.GullMesh;
+import com.xyrth.distantbirds.client.HeronMesh;
 import com.xyrth.distantbirds.client.RaptorMesh;
+import com.xyrth.distantbirds.client.RavenMesh;
 import com.xyrth.distantbirds.client.StarlingMesh;
 import com.xyrth.distantbirds.flight.Habitat;
 import com.xyrth.distantbirds.flight.HeightMap;
@@ -74,6 +77,8 @@ public class FlockManager implements BirdLayer.Drawer {
      */
     private static final int TICKS_AFTER_NO_GEESE = 200;
     private static final int TICKS_AFTER_NO_CIRCLE = 600;
+    /** For crows, ravens and herons. One missing flock among the others is hard to notice. */
+    private static final int TICKS_AFTER_NO_LOOSE_FLOCK = 600;
     /** Places along a route to try when looking for somewhere out of sight to start. */
     private static final int START_CHOICES = 12;
 
@@ -126,6 +131,9 @@ public class FlockManager implements BirdLayer.Drawer {
     private final BirdMesh raptorMesh = new RaptorMesh();
     private final BirdMesh gullMesh = new GullMesh();
     private final BirdMesh starlingMesh = new StarlingMesh();
+    private final BirdMesh crowMesh = new CrowMesh();
+    private final BirdMesh ravenMesh = new RavenMesh();
+    private final BirdMesh heronMesh = new HeronMesh();
     private BirdLayer layer;
 
     /** Counts our own ticks: the world time jumps whenever the server corrects it. */
@@ -295,8 +303,21 @@ public class FlockManager implements BirdLayer.Drawer {
             missing.remove(plan.habitat);
         }
         for (Habitat habitat : missing) {
-            nextSearches[habitat.ordinal()] = ticks
-                + (habitat == Habitat.PEAK || habitat == Habitat.SEA ? TICKS_AFTER_NO_CIRCLE : TICKS_AFTER_NO_GEESE);
+            nextSearches[habitat.ordinal()] = ticks + ticksAfterMissing(habitat);
+        }
+    }
+
+    private static int ticksAfterMissing(Habitat habitat) {
+        switch (habitat) {
+            case PEAK:
+            case SEA:
+                return TICKS_AFTER_NO_CIRCLE;
+            case WOODS:
+            case RIDGE:
+            case WETLAND:
+                return TICKS_AFTER_NO_LOOSE_FLOCK;
+            default:
+                return TICKS_AFTER_NO_GEESE;
         }
     }
 
@@ -347,6 +368,15 @@ public class FlockManager implements BirdLayer.Drawer {
         if (plan.habitat == Habitat.SEA) {
             return BirdModel.GULL;
         }
+        if (plan.habitat == Habitat.WOODS) {
+            return BirdModel.CROW;
+        }
+        if (plan.habitat == Habitat.RIDGE) {
+            return BirdModel.RAVEN;
+        }
+        if (plan.habitat == Habitat.WETLAND) {
+            return BirdModel.HERON;
+        }
         if (plan.habitat != Habitat.PEAK) {
             return plan.habitat == Habitat.VALLEY ? BirdModel.SNOW_GOOSE : BirdModel.GOOSE;
         }
@@ -373,6 +403,12 @@ public class FlockManager implements BirdLayer.Drawer {
                 return between(Gulls.SMALLEST_GROUP, Gulls.LARGEST_GROUP);
             case STARLING:
                 return Math.max(Math.round(Murmuration.CLUSTERS * Config.density), 1);
+            case CROW:
+                return between(LooseFlock.SMALLEST_CROW_GROUP, LooseFlock.LARGEST_CROW_GROUP);
+            case RAVEN:
+                return between(1, LooseFlock.LARGEST_RAVEN_GROUP);
+            case HERON:
+                return 1;
             default:
                 return between(SMALLEST_FLOCK, LARGEST_FLOCK);
         }
@@ -392,6 +428,10 @@ public class FlockManager implements BirdLayer.Drawer {
                 // Test flocks start in the sky.
                 long started = testing ? ticks - Murmuration.ALOFT_TICKS : ticks;
                 return new Murmuration(model, wingspanOf(model), size, route, groundBelow(route), started);
+            case CROW:
+            case RAVEN:
+            case HERON:
+                return new LooseFlock(model, wingspanOf(model), size, route, start, ticks);
             default:
                 return new Flock(model, wingspanOf(model), size, route, start, ticks);
         }
@@ -424,6 +464,10 @@ public class FlockManager implements BirdLayer.Drawer {
         addMissing(wanted, Habitat.PEAK, counts, conditions);
         addMissing(wanted, Habitat.SEA, counts, conditions);
         addMissing(wanted, Habitat.FIELD, counts, conditions);
+        // Then birds with few flocks, before the many geese take all the room.
+        addMissing(wanted, Habitat.WETLAND, counts, conditions);
+        addMissing(wanted, Habitat.RIDGE, counts, conditions);
+        addMissing(wanted, Habitat.WOODS, counts, conditions);
         addMissing(wanted, Habitat.VALLEY, counts, conditions);
         addMissing(wanted, Habitat.SKYLINE, counts, conditions);
         if (wanted.isEmpty()) {
@@ -491,6 +535,12 @@ public class FlockManager implements BirdLayer.Drawer {
                 return "Gulls over the sea";
             case FIELD:
                 return "A murmuration of starlings over open country";
+            case WOODS:
+                return "Crows over the countryside";
+            case RIDGE:
+                return "Ravens along a ridge";
+            case WETLAND:
+                return "A heron over wetland";
             default:
                 return "Brown geese on the skyline";
         }
@@ -598,6 +648,12 @@ public class FlockManager implements BirdLayer.Drawer {
                 return gullMesh;
             case STARLING:
                 return starlingMesh;
+            case CROW:
+                return crowMesh;
+            case RAVEN:
+                return ravenMesh;
+            case HERON:
+                return heronMesh;
             default:
                 return gooseMesh;
         }
@@ -653,8 +709,8 @@ public class FlockManager implements BirdLayer.Drawer {
         double yaw = Math.toRadians(mc.thePlayer.rotationYaw);
         double aheadX = -Math.sin(yaw);
         double aheadZ = Math.cos(yaw);
-        boolean goose = model.kind == BirdModel.Kind.GOOSE;
-        double radius = goose ? TEST_LOOP_RADIUS : RoutePlanner.CIRCLE_RADIUS;
+        boolean circular = BirdBiomes.habitatOf(model).circular;
+        double radius = circular ? RoutePlanner.CIRCLE_RADIUS : TEST_LOOP_RADIUS;
         double toCenter = distance + radius;
         if (distance == AT_SWAP) {
             toCenter = vanillaEdge() + Bird.LEAVING_MARGIN;
@@ -666,7 +722,7 @@ public class FlockManager implements BirdLayer.Drawer {
             radius);
         // Start at the point nearest to the player.
         double start = Math.atan2(-aheadZ, -aheadX) * radius;
-        // Raptors limit this to their largest group.
+        // Raptors, crows, ravens and herons limit this to their largest group.
         int size = model.kind == BirdModel.Kind.STARLING ? pickSize(model) : TEST_FLOCK_SIZE;
         flocks.add(createFlock(model, size, route, start));
         return "One test flock is circling at y=" + Config.testHeight + ". Use /distantbirds for normal flocks.";

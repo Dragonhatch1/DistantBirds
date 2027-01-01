@@ -45,6 +45,8 @@ public class RoutePlanner {
     private static final int CANDIDATES_TO_BUILD = 40;
     /** Part of a path that must be where the birds live. They don't mind crossing a bit of something else. */
     private static final double LEAST_AT_HOME = 0.7;
+    /** The same for herons. Rivers are narrow and winding, so they cross more of the land beside them. */
+    private static final double LEAST_OVER_WETLAND = 0.4;
 
     // Circles around summits and over the sea
     public static final double CIRCLE_RADIUS = 40;
@@ -317,7 +319,8 @@ public class RoutePlanner {
                 atHome++;
             }
         }
-        if (atHome < count * LEAST_AT_HOME) {
+        boolean wetland = habitat == Habitat.WETLAND;
+        if (atHome < count * (wetland ? LEAST_OVER_WETLAND : LEAST_AT_HOME)) {
             return false;
         }
         double middleX = 0;
@@ -361,6 +364,7 @@ public class RoutePlanner {
         // Passing behind mountains now and then is what makes them look distant, so don't insist on seeing it all.
         double visibility = Math.min((double) visible / count, 0.7);
         path.score = Math.min(relief, 40) + visibility * 60
+            + (wetland ? 40.0 * atHome / count : 0)
             - (highest - lowest) / 4
             - Math.abs(distance - BEST_MIDDLE) / 20
             + random.nextDouble() * 6;
