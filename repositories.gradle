@@ -1,5 +1,16 @@
 // Add any additional repositories for your dependencies here.
 
 repositories {
-
+    // Distant Horizons is not on the GTNH Maven, so fetch its jar straight from the GitHub release.
+    exclusiveContent {
+        forRepository {
+            ivy {
+                name = "Distant Horizons GitHub Releases"
+                url = uri("https://github.com/GTNewHorizons/DistantHorizons/releases/download/")
+                patternLayout { artifact("[revision]/[module]-[revision](-[classifier]).[ext]") }
+                metadataSources { artifact() }
+            }
+        }
+        filter { includeModule("GTNewHorizons", "DistantHorizons") }
+    }
 }

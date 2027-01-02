@@ -37,8 +37,7 @@ dependencies {
     devOnlyNonPublishable("com.github.GTNewHorizons:Angelica:2.2.62:dev")
     devOnlyNonPublishable("com.github.GTNewHorizons:spark:1.0.7:dev")
 
-    // Not on the GTNH Maven and not ours to redistribute, so it is gitignored. Download it into libs/ from:
-    // https://github.com/GTNewHorizons/DistantHorizons/releases/tag/3.4.1.1-GTNH
+    // Downloaded from its GitHub release, see repositories.gradle.
     // Despite its name, the -dev jar is the same file as the release jar, so it has to be deobfuscated.
-    devOnlyNonPublishable(rfg.deobf(project.files("libs/DistantHorizons-3.4.1.1-GTNH-dev.jar")))
+    devOnlyNonPublishable(rfg.deobf("GTNewHorizons:DistantHorizons:3.4.1.1-GTNH:dev"))
 }
